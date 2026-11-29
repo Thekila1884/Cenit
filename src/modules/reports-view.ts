@@ -1,5 +1,5 @@
 import { escapeHtml } from './escape-html';
-import type { ErrorReport } from '../types';
+import { STATUS_LABELS, type ErrorReport, type Ticket, type TicketStatus, type UserProfile } from '../types';
 
 export function renderErrorReportDialog(email: string, route: string, companyId: string, companyIdReadOnly = false) {
   return `
@@ -15,9 +15,9 @@ export function renderErrorReportDialog(email: string, route: string, companyId:
     </form>`;
 }
 
-export function renderReports(reports: ErrorReport[], formatDate: (report: ErrorReport) => string) {
+export function renderErrorReports(reports: ErrorReport[], formatDate: (report: ErrorReport) => string) {
   if (!reports.length) {
-    return '<div class="empty-state"><h2>Sin reportes todavía</h2><p>Los nuevos reportes aparecerán aquí.</p></div>';
+    return '<div class="empty-state"><h2>Sin reportes de errores todavía</h2><p>Los nuevos reportes aparecerán aquí.</p></div>';
   }
 
   return `<div class="reports-list">${reports.map((report) => {
@@ -41,4 +41,185 @@ export function renderReports(reports: ErrorReport[], formatDate: (report: Error
         <div class="report-footer"><small>Pantalla: ${escapeHtml(report.route || 'No especificada')}</small><button class="button secondary" type="button" data-action="update-report-status" data-id="${escapeHtml(report.id)}" data-status="${nextReviewStatus}">${actionLabel}</button></div>
       </article>`;
   }).join('')}</div>`;
+}
+
+function ticketDate(ticket: Ticket): Date | null {
+  return ticket.createdAt?.toDate() ?? null;
+}
+
+function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function countBy<T>(items: T[], getKey: (item: T) => string): Map<string, number> {
+  const counts = new Map<string, number>();
+  items.forEach((item) => counts.set(getKey(item), (counts.get(getKey(item)) ?? 0) + 1));
+  return counts;
+}
+
+export function renderSystemReports(tickets: Ticket[], users: UserProfile[]) {
+  const statusCounts: Record<TicketStatus, number> = {
+    abierto: 0,
+    progreso: 0,
+    revision: 0,
+    resuelto: 0,
+  };
+  tickets.forEach((ticket) => statusCounts[ticket.status]++);
+
+  const today = startOfDay(new Date());
+  const week = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(today);
+    date.setDate(today.getDate() - (6 - index));
+    return date;
+  });
+  const weekCounts = week.map((date) =>
+    tickets.filter((ticket) => {
+      const created = ticketDate(ticket);
+      return created ? startOfDay(created).getTime() === date.getTime() : false;
+    }).length,
+  );
+
+  const categoryCounts = countBy(tickets, (ticket) => ticket.category || 'Sin categoría');
+  const priorityCounts = countBy(tickets, (ticket) => ticket.priority);
+  const categoryEntries = [...categoryCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const priorityLabels = { baja: 'Baja', media: 'Media', alta: 'Alta', critica: 'Crítica' };
+  const priorityEntries = (Object.entries(priorityLabels) as [keyof typeof priorityLabels, string][])
+    .map(([key, label]) => [label, priorityCounts.get(key) ?? 0] as [string, number]);
+
+  const resolvedTickets = tickets.filter((ticket) => ticket.status === 'resuelto');
+  const resolutionDays = resolvedTickets
+    .map((ticket) => {
+      const created = ticketDate(ticket);
+      const closed = ticket.closedAt?.toDate();
+      return created && closed ? Math.max(0, (closed.getTime() - created.getTime()) / 86400000) : null;
+    })
+    .filter((days): days is number => days !== null);
+  const averageResolution = resolutionDays.length
+    ? (resolutionDays.reduce((sum, days) => sum + days, 0) / resolutionDays.length).toFixed(1)
+    : '0';
+
+  const openStatuses = new Set<TicketStatus>(['abierto', 'progreso', 'revision']);
+  const dayKey = today.toISOString().slice(0, 10);
+  const overdueCount = tickets.filter((ticket) => openStatuses.has(ticket.status)
+    && ticket.dueDate && ticket.dueDate < dayKey).length;
+  const unassignedCount = tickets.filter((ticket) => openStatuses.has(ticket.status) && !ticket.assignedTo).length;
+
+  const statusTotal = Math.max(tickets.length, 1);
+  const statusSegments = [
+    ['abierto', '#3f79c9', statusCounts.abierto],
+    ['progreso', '#f0a22f', statusCounts.progreso],
+    ['revision', '#8058c8', statusCounts.revision],
+    ['resuelto', '#18b56a', statusCounts.resuelto],
+  ] as [TicketStatus, string, number][];
+  let gradientPosition = 0;
+  const gradient = statusSegments.map(([, color, count]) => {
+    const start = gradientPosition;
+    gradientPosition += count / statusTotal * 360;
+    return `${color} ${start.toFixed(1)}deg ${gradientPosition.toFixed(1)}deg`;
+  }).join(', ');
+
+  const maxCategory = Math.max(...categoryEntries.map(([, count]) => count), 1);
+  const maxPriority = Math.max(...priorityEntries.map(([, count]) => count), 1);
+  const maxWeek = Math.max(...weekCounts, 1);
+  const weekLabels = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+
+  const agents = users
+    .filter((user) => user.active && (user.role === 'agent' || user.role === 'admin'))
+    .map((user) => {
+      const assigned = tickets.filter((ticket) => ticket.assignedTo === user.uid);
+      return {
+        user,
+        assignedCount: assigned.length,
+        inProgressCount: assigned.filter((ticket) => openStatuses.has(ticket.status) && ticket.status !== 'abierto').length,
+        resolvedCount: assigned.filter((ticket) => ticket.status === 'resuelto').length,
+        overdueCount: assigned.filter((ticket) => openStatuses.has(ticket.status)
+          && ticket.dueDate && ticket.dueDate < dayKey).length,
+      };
+    })
+    .sort((a, b) => b.assignedCount - a.assignedCount);
+
+  const initials = (name: string) => name.split(/\s+/).slice(0, 2).map((part) => part[0] ?? '').join('').toUpperCase();
+
+  return `
+    <div class="system-reports">
+      <div class="system-reports-heading">
+        <div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>Reportes</h1><p>Resumen del desempeño de tu operación en Cenit.</p></div>
+        <button class="system-export" type="button" data-action="export-reports">Exportar todo en CSV</button>
+      </div>
+
+      <div class="system-kpis">
+        <article><strong>${tickets.length}</strong><span>Tickets totales</span></article>
+        <article><strong>${statusCounts.abierto + statusCounts.progreso + statusCounts.revision}</strong><span>Abiertos</span></article>
+        <article><strong>${statusCounts.resuelto}</strong><span>Resueltos</span></article>
+        <article class="danger"><strong>${overdueCount}</strong><span>Vencidos</span></article>
+        <article><strong>${averageResolution}</strong><span>Días promedio de resolución</span></article>
+        <article><strong>${unassignedCount}</strong><span>Sin asignar</span></article>
+      </div>
+
+      <div class="system-grid">
+        <article class="system-card status-card">
+          <h2>Tickets por estado</h2>
+          <div class="status-donut-wrap">
+            <div class="status-donut" style="background: conic-gradient(${gradient})">
+              <div></div>
+            </div>
+            <div class="status-legend">
+              ${statusSegments.map(([status, color, count]) => `<div><i style="background:${color}"></i><span>${STATUS_LABELS[status]}</span><b>${count}</b></div>`).join('')}
+            </div>
+          </div>
+        </article>
+
+        <article class="system-card">
+          <h2>Creados en los últimos 7 días</h2>
+          <div class="week-chart" aria-label="Tickets creados por día">
+            ${week.map((date, index) => `<div class="week-column"><b>${weekCounts[index]}</b><i style="height:${Math.max(weekCounts[index] / maxWeek * 100, weekCounts[index] ? 16 : 4)}%"></i><span>${weekLabels[date.getDay()]}</span></div>`).join('')}
+          </div>
+        </article>
+
+        <article class="system-card">
+          <h2>Por categoría</h2>
+          <div class="bar-list">
+            ${categoryEntries.length ? categoryEntries.map(([label, count]) => `
+              <div class="bar-row"><span>${escapeHtml(label)}</span><div><i style="width:${count / maxCategory * 100}%"></i></div><b>${count}</b></div>`).join('') : '<p class="system-empty">Sin datos</p>'}
+          </div>
+        </article>
+
+        <article class="system-card">
+          <h2>Por prioridad</h2>
+          <div class="bar-list">
+            ${priorityEntries.map(([label, count]) => `
+              <div class="bar-row"><span>${escapeHtml(label)}</span><div><i style="width:${count / maxPriority * 100}%"></i></div><b>${count}</b></div>`).join('')}
+          </div>
+        </article>
+      </div>
+
+      <article class="system-card agent-card">
+        <h2>Carga por agente</h2>
+        <div class="agent-table" role="table">
+          <div class="agent-table-head" role="row"><span>Agente</span><span>Asignados</span><span>En curso</span><span>Resueltos</span><span>Vencidos</span></div>
+          ${agents.length ? agents.map(({ user, assignedCount, inProgressCount, resolvedCount, overdueCount }) => `
+            <div class="agent-table-row" role="row">
+              <span class="agent-name"><i>${escapeHtml(initials(user.name))}</i><b>${escapeHtml(user.name)}</b></span>
+              <span>${assignedCount}</span><span>${inProgressCount}</span><span>${resolvedCount}</span><span>${overdueCount}</span>
+            </div>`).join('') : '<div class="system-empty-row">No hay agentes activos</div>'}
+        </div>
+      </article>
+    </div>`;
+}
+
+export function buildReportsCsv(tickets: Ticket[]) {
+  const rows = [
+    ['ID', 'Título', 'Categoría', 'Prioridad', 'Estado', 'Asignado a', 'Fecha límite', 'Creado'],
+    ...tickets.map((ticket) => [
+      ticket.id,
+      ticket.title,
+      ticket.category,
+      ticket.priority,
+      STATUS_LABELS[ticket.status],
+      ticket.assignedTo ?? '',
+      ticket.dueDate,
+      ticketDate(ticket)?.toISOString() ?? '',
+    ]),
+  ];
+  return rows.map((row) => row.map((value) => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\r\n');
 }

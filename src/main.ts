@@ -17,7 +17,7 @@ import { auth, configurationError, db } from './firebase';
 import { renderLoginView } from './modules/auth-view';
 import { escapeHtml } from './modules/escape-html';
 import { renderHomeView } from './modules/home-view';
-import { renderErrorReportDialog, renderReports } from './modules/reports-view';
+import { buildReportsCsv, renderErrorReportDialog, renderErrorReports, renderSystemReports } from './modules/reports-view';
 import { routeFromHash, routeHref, type AuthenticatedRoute } from './modules/router';
 import { isSalesPlanId, renderSalesContactDialog, type SalesPlanId } from './modules/sales-view';
 import { renderTicketSettings } from './modules/settings-view';
@@ -287,22 +287,28 @@ function renderApp() {
   const signedInUser = currentUser;
   if (!profile || !signedInUser) return;
   if (activeView === 'users' && !isAdmin()) activeView = 'mine';
+  if (activeView === 'error-reports' && !isAdmin()) activeView = 'mine';
+  if (activeView === 'reports' && !isAdmin()) activeView = 'mine';
   if (activeView === 'tickets' && !isStaff()) activeView = 'mine';
   if (activeView === 'settings' && !isAdmin()) activeView = 'mine';
 
   const openCount = tickets.filter((ticket) => ticket.status !== 'resuelto').length;
   const myOpenCount = tickets.filter((ticket) => ticket.status !== 'resuelto'
     && (ticket.createdBy === signedInUser.uid || ticket.assignedTo === signedInUser.uid)).length;
-  const viewTitle = activeView === 'settings'
+  const viewTitle = activeView === 'error-reports'
+    ? 'Reporte de errores'
+    : activeView === 'settings'
     ? 'Configuración'
     : activeView === 'users'
       ? 'Usuarios'
       : activeView === 'tickets'
         ? 'Tickets del equipo'
         : 'Mis tickets';
-  const pageTitle = activeView === 'reports' ? 'Reportes de error' : viewTitle;
+  const pageTitle = activeView === 'reports' ? 'Reportes' : viewTitle;
   const pageDescription = activeView === 'reports'
-    ? 'Revisa los errores reportados por el equipo.'
+    ? 'Resumen del desempeño de tu operación en Cenit.'
+    : activeView === 'error-reports'
+      ? 'Revisa los errores reportados por el equipo.'
     : activeView === 'settings'
       ? 'Administra la clasificación que se usa al crear tickets en tu empresa.'
     : activeView === 'users'
@@ -321,6 +327,7 @@ function renderApp() {
           ${isStaff() ? `<a class="nav-item ${activeView === 'tickets' ? 'selected' : ''}" href="${routeHref('tickets')}"><span>▣</span>Todos los tickets${openCount ? `<span class="nav-count">${openCount}</span>` : ''}</a>` : ''}
           ${isAdmin() ? `<a class="nav-item ${activeView === 'users' ? 'selected' : ''}" href="${routeHref('users')}"><span>♙</span>Usuarios</a>` : ''}
           ${isAdmin() ? `<a class="nav-item ${activeView === 'reports' ? 'selected' : ''}" href="${routeHref('reports')}"><span>⚑</span>Reportes</a>` : ''}
+          ${isAdmin() ? `<a class="nav-item ${activeView === 'error-reports' ? 'selected' : ''}" href="${routeHref('error-reports')}"><span>⚠</span>Reporte de errores</a>` : ''}
           ${isAdmin() ? `<a class="nav-item ${activeView === 'settings' ? 'selected' : ''}" href="${routeHref('settings')}"><span>⚙</span>Configuración</a>` : ''}
         </nav>
         <div class="sidebar-bottom">
@@ -331,16 +338,17 @@ function renderApp() {
       <main class="workspace">
         <header class="topbar"><span class="breadcrumbs">Cenit <span>/</span> ${pageTitle}</span><div class="topbar-actions"><button class="button secondary" type="button" data-action="report-error">Reportar error</button><span class="online"><i></i> Conectado</span></div></header>
         <section class="page-content">
-          <div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
-            ${activeView === 'users' ? '<button class="button primary" data-action="invite"><span>＋</span> Invitar usuario</button>' : activeView === 'reports' || activeView === 'settings' ? '' : '<button class="button primary" data-action="new-ticket"><span>＋</span> Nueva solicitud</button>'}
-          </div>
+          ${activeView === 'reports' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
+            ${activeView === 'users' ? '<button class="button primary" data-action="invite"><span>＋</span> Invitar usuario</button>' : activeView === 'settings' || activeView === 'error-reports' ? '' : '<button class="button primary" data-action="new-ticket"><span>＋</span> Nueva solicitud</button>'}
+          </div>`}
           ${activeView === 'users' ? `<p class="notice">Empresa: <strong>${escapeHtml(companyName)}</strong> · Código ${escapeHtml(profile.companyId)}</p>` : ''}
           ${ticketSettingsError && activeView !== 'settings' ? `<div class="notice error" role="alert">No se pudo cargar la configuración de tickets: ${escapeHtml(ticketSettingsError)}</div>` : ''}
           ${activeView === 'settings' ? renderTicketSettings(ticketCategories, ticketSettingsError, expandedTicketCategoryIndex)
             : activeView === 'users' ? renderUsersTable(users, roleName) : activeView === 'reports'
+            ? renderSystemReports(tickets, users) : activeView === 'error-reports'
             ? reportsLoadError
               ? `<div class="notice error" role="alert">${escapeHtml(reportsLoadError)}</div>`
-              : renderReports(reports, (report) => report.createdAt?.toDate().toLocaleString('es', {
+              : renderErrorReports(reports, (report) => report.createdAt?.toDate().toLocaleString('es', {
                 dateStyle: 'medium',
                 timeStyle: 'short',
               }) ?? 'Recibido recientemente')
@@ -365,13 +373,13 @@ async function renderCurrentRoute() {
   let nextRoute: AuthenticatedRoute = requestedRoute === 'home' || requestedRoute === 'login'
     ? 'mine'
     : requestedRoute;
-  if (((nextRoute === 'users' || nextRoute === 'reports' || nextRoute === 'settings') && !isAdmin())
+  if (((nextRoute === 'users' || nextRoute === 'reports' || nextRoute === 'error-reports' || nextRoute === 'settings') && !isAdmin())
     || (nextRoute === 'tickets' && !isStaff())) {
     nextRoute = 'mine';
   }
   activeView = nextRoute;
   reportsLoadError = '';
-  if (activeView === 'reports') {
+  if (activeView === 'error-reports') {
     try {
       await loadReports();
     } catch (error) {
@@ -518,7 +526,7 @@ async function handleErrorReport(form: HTMLFormElement) {
         ? result.message
         : 'Reporte guardado en Cenit, pero no se pudo enviar el correo.';
     root!.querySelector<HTMLDialogElement>('#modal')?.close();
-    if (activeView === 'reports') {
+    if (activeView === 'error-reports') {
       try {
         await loadReports();
       } catch (error) {
@@ -814,6 +822,15 @@ root.addEventListener('click', async (event) => {
     else showToast('No se pudo identificar el plan seleccionado.');
   } else if (action === 'update-report-status') {
     await updateReportStatus(button);
+  } else if (action === 'export-reports') {
+    const csv = buildReportsCsv(tickets);
+    const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `reportes-cenit-${today()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   } else if (action === 'signout') {
     await signOut(auth);
   } else if (action === 'new-ticket') {
