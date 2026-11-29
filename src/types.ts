@@ -14,6 +14,13 @@ export interface UserProfile {
   active: boolean;
 }
 
+export interface CompanySummary {
+  companyId: string;
+  name: string;
+  status: 'active' | 'paused' | 'deleted';
+  createdAt: number | null;
+}
+
 export interface Ticket {
   id: string;
   companyId: string;

@@ -8,12 +8,13 @@ Base de la aplicación multiusuario de Cenit. La maqueta anterior se conserva en
 - Firebase Authentication para inicio de sesión con correo y contraseña.
 - Cloud Firestore para perfiles, tickets y comentarios.
 - Rutas serverless de Vercel con Firebase Admin SDK para invitaciones y reportes; Resend envía correos de soporte y ventas.
+- Un claim `platformAdmin` independiente del rol del tenant protege la gestión global de empresas.
 - Un `companyId` de 10 dígitos en perfiles, tickets y reportes. Los custom claims y reglas de Firestore aíslan cada empresa.
 - Las reglas de Firestore son la autoridad de acceso; ocultar acciones en la interfaz no constituye autorización.
 
 Los roles son `user` (solicitante), `agent` y `admin`. No hay registro público. La empresa se asigna al perfil y a los custom claims; el ID escrito en el login debe coincidir con esa asignación.
 
-La navegación usa rutas con enlaces directos: `#/tickets/mine`, `#/tickets/all`, `#/admin/users`, `#/admin/reports` y `#/admin/settings`. Las vistas de acceso, tickets, usuarios, reportes, configuración y rutas están separadas en `src/modules/`.
+La navegación usa rutas con enlaces directos: `#/tickets/mine`, `#/tickets/all`, `#/admin/users`, `#/admin/reports`, `#/admin/error-reports`, `#/platform/companies` y `#/admin/settings`. La ruta de empresas solo se muestra a una cuenta con el claim de plataforma y sus operaciones también se autorizan en el servidor.
 
 ## Configuración de tickets
 
@@ -25,12 +26,14 @@ Requiere Node.js 22.
 
 1. Crea un proyecto Firebase y habilita Authentication con proveedor de correo/contraseña y Firestore.
 2. Copia `.env.example` a `.env` y completa los valores de configuración web. Configura localmente `GOOGLE_APPLICATION_CREDENTIALS` para que apunte al archivo de cuenta de servicio ignorado por Git.
-3. Instala y ejecuta:
+3. Instala dependencias e inicia Vercel localmente para disponer de los endpoints `/api` que verifican la sesión y el estado de la empresa:
 
    ```sh
    npm install
-   npm run dev
+   vercel dev
    ```
+
+   `npm run dev` inicia solo Vite; no sirve los endpoints necesarios para iniciar sesión.
 
 4. Descarga una cuenta de servicio desde Firebase y guárdala localmente en `secrets/firebase-admin-service-account.json`; no la compartas ni la subas al repositorio.
 5. Inicializa o migra la empresa existente:
@@ -54,6 +57,18 @@ npm run create-company-admin -- "Nombre de empresa" admin@empresa.com "Nombre de
 ```
 
 Los administradores creados desde **Usuarios** solo pueden invitar personas a su propia empresa.
+
+## Gestión de empresas
+
+Un administrador de plataforma puede asignarse desde una cuenta de Firebase existente, activa y administradora de la empresa `Vendors, S.A.`:
+
+```sh
+npm run set-platform-admin -- admin@vendedores.site
+```
+
+El script asigna el custom claim `platformAdmin` y marca la empresa Vendors como propietaria de la plataforma, para impedir que se pause o elimine accidentalmente. La persona debe cerrar sesión e ingresar nuevamente. Guarda la cuenta de servicio y sus credenciales solo localmente.
+
+Desde **Empresas**, esa cuenta puede crear una empresa y enviar una invitación al correo del administrador inicial, pausar/reactivar la suscripción o marcar una empresa como eliminada. Pausar o eliminar bloquea el acceso de todos sus usuarios; eliminar es lógico y conserva tickets, perfiles y reportes. Las empresas eliminadas no se pueden reactivar. Cada inicio de sesión sincroniza los custom claims con el perfil vigente y rechaza empresas pausadas/eliminadas. El endpoint de sincronización y la gestión global requieren desplegar Vercel junto con la aplicación.
 
 ## Invitaciones
 
@@ -86,7 +101,7 @@ npm run build
 firebase deploy --only firestore:rules,firestore:indexes
 ```
 
-En Vercel, configura las variables de Resend y Firebase Admin indicadas arriba y despliega la aplicación. Configura los dominios autorizados de Authentication antes de habilitar usuarios. Este despliegue no requiere Cloud Functions ni el plan Blaze.
+En Vercel, configura las variables de Resend y Firebase Admin indicadas arriba y despliega la aplicación. Configura los dominios autorizados de Authentication antes de habilitar usuarios. La aplicación web y sus rutas Vercel no requieren Cloud Functions; si también usas los endpoints callable existentes, despliega sus validaciones actualizadas con `npm run deploy:functions` (puede requerir el plan Blaze).
 
 ## Datos
 

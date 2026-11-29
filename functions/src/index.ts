@@ -45,6 +45,10 @@ export const inviteUser = onCall(async (request) => {
       || inviterSnapshot.get('companyId') !== companyId) {
       throw new HttpsError('permission-denied', 'El perfil administrador no está autorizado.');
     }
+    const companySnapshot = await db.doc(`companies/${companyId}`).get();
+    if (!companySnapshot.exists || companySnapshot.get('active') !== true) {
+      throw new HttpsError('failed-precondition', 'La empresa no está activa.');
+    }
 
     const email = typeof request.data?.email === 'string' ? request.data.email.trim().toLowerCase() : '';
     const name = typeof request.data?.name === 'string' ? request.data.name.trim() : '';
@@ -114,8 +118,9 @@ export const submitErrorReport = onCall(async (request) => {
   }
 
   await applyRateLimit('errorReportRateLimits', request.rawRequest.ip || 'unknown');
-  if (!(await db.doc(`companies/${companyId}`).get()).exists) {
-    throw new HttpsError('invalid-argument', 'Verifica el ID de empresa.');
+  const companySnapshot = await db.doc(`companies/${companyId}`).get();
+  if (!companySnapshot.exists || companySnapshot.get('active') !== true) {
+    throw new HttpsError('failed-precondition', 'La empresa no está activa.');
   }
   if (request.auth) {
     const profileSnapshot = await db.doc(`users/${request.auth.uid}`).get();

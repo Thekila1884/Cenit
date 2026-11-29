@@ -1,4 +1,4 @@
-export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'settings';
+export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'settings';
 export type AppRoute = AuthenticatedRoute | 'home' | 'login';
 
 const routePaths: Record<AppRoute, string> = {
@@ -9,6 +9,7 @@ const routePaths: Record<AppRoute, string> = {
   users: '/admin/users',
   reports: '/admin/reports',
   'error-reports': '/admin/error-reports',
+  companies: '/platform/companies',
   settings: '/admin/settings',
 };
 
