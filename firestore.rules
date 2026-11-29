@@ -10,7 +10,7 @@ service cloud.firestore {
         && request.auth.token.active == true
         && request.auth.token.role in ['admin', 'agent', 'user']
         && request.auth.token.companyId is string
-        && request.auth.token.companyId.matches('^[0-9]{10}$')
+        && request.auth.token.companyId.matches('^([0-9]{4}|[0-9]{10})$')
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == request.auth.token.role

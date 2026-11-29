@@ -26,10 +26,14 @@ try {
   if (code !== 'auth/user-not-found') throw error;
 }
 
-let companyId;
-do {
-  companyId = randomInt(1_000_000_000, 10_000_000_000).toString();
-} while ((await db.doc(`companies/${companyId}`).get()).exists);
+const companiesSnapshot = await db.collection('companies').get();
+const usedCompanyIds = new Set(companiesSnapshot.docs.map((snapshot) => snapshot.id));
+const firstCandidate = randomInt(0, 10_000);
+const availableCompanyId = Array.from({ length: 10_000 }, (_, offset) =>
+  ((firstCandidate + offset) % 10_000).toString().padStart(4, '0'))
+  .find((candidate) => !usedCompanyIds.has(candidate));
+if (!availableCompanyId) throw new Error('Se agotaron los ID de cuatro dígitos disponibles.');
+const companyId = availableCompanyId;
 
 let user;
 let companyCreated = false;

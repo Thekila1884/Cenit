@@ -2,6 +2,7 @@ import { randomInt, randomBytes } from 'node:crypto';
 import { getFirebaseAdmin } from '../server/firebase-admin.js';
 import { HttpError } from '../server/http-error.js';
 import { isSameOrigin, isValidEmail } from '../server/request-guards.js';
+import { isValidCompanyId } from '../server/tenant-auth.js';
 import { sendEmail } from '../server/resend.js';
 
 function responseStatus(company) {
@@ -36,7 +37,7 @@ async function requirePlatformAdmin(request, auth, db) {
     throw new HttpError(403, 'El perfil no está autorizado para gestionar empresas.');
   }
   const companyId = profileSnapshot.get('companyId');
-  if (typeof companyId !== 'string' || !/^\d{10}$/.test(companyId)) {
+  if (!isValidCompanyId(companyId)) {
     throw new HttpError(403, 'La cuenta no pertenece a una empresa autorizada.');
   }
   const companySnapshot = await db.doc(`companies/${companyId}`).get();
@@ -56,16 +57,18 @@ async function createCompany(data, services) {
     throw new HttpError(400, 'Verifica el nombre de empresa y los datos del administrador.');
   }
 
+  const existingCompanies = await services.db.collection('companies').get();
+  const usedIds = new Set(existingCompanies.docs.map((company) => company.id));
   let companyRef;
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const companyId = randomInt(1_000_000_000, 10_000_000_000).toString();
-    const candidate = services.db.doc(`companies/${companyId}`);
-    if (!(await candidate.get()).exists) {
-      companyRef = candidate;
+  const firstCandidate = randomInt(0, 10_000);
+  for (let offset = 0; offset < 10_000; offset++) {
+    const companyId = ((firstCandidate + offset) % 10_000).toString().padStart(4, '0');
+    if (!usedIds.has(companyId)) {
+      companyRef = services.db.doc(`companies/${companyId}`);
       break;
     }
   }
-  if (!companyRef) throw new HttpError(503, 'No se pudo generar un ID de empresa. Inténtalo nuevamente.');
+  if (!companyRef) throw new HttpError(409, 'Se agotaron los ID de cuatro dígitos disponibles.');
 
   let createdUser;
   let companyCreated = false;
@@ -148,7 +151,7 @@ async function createCompany(data, services) {
 async function updateCompany(data, db, FieldValue) {
   const companyId = typeof data.companyId === 'string' ? data.companyId.trim() : '';
   const action = data.action;
-  if (!/^\d{10}$/.test(companyId) || !['pause', 'resume', 'delete'].includes(action)) {
+  if (!isValidCompanyId(companyId) || !['pause', 'resume', 'delete'].includes(action)) {
     throw new HttpError(400, 'La operación de empresa no es válida.');
   }
 

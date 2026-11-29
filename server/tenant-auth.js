@@ -3,7 +3,7 @@ import { HttpError } from './http-error.js';
 const roles = new Set(['admin', 'agent', 'user']);
 
 export function isValidCompanyId(value) {
-  return typeof value === 'string' && /^\d{10}$/.test(value);
+  return typeof value === 'string' && /^(\d{4}|\d{10})$/.test(value);
 }
 
 export function hasAuthorizationHeader(request) {

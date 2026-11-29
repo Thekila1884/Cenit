@@ -11,7 +11,7 @@ const roles = ['admin', 'agent', 'user'] as const;
 type Role = (typeof roles)[number];
 
 function validCompanyId(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{10}$/.test(value);
+  return typeof value === 'string' && /^(\d{4}|\d{10})$/.test(value);
 }
 
 async function applyRateLimit(collectionName: string, ipAddress: string) {

@@ -8,7 +8,7 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 const email = process.argv[2]?.trim().toLowerCase();
 const requestedName = process.argv[3]?.trim();
 const companyId = process.argv[4]?.trim();
-if (!email || !/^\d{10}$/.test(companyId ?? '')) {
+if (!email || !/^(\d{4}|\d{10})$/.test(companyId ?? '')) {
   console.error('Uso: npm run set-admin -- correo@empresa.com "Nombre del administrador" id-de-empresa');
   process.exitCode = 1;
 } else {

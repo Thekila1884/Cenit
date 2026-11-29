@@ -9,7 +9,7 @@ Base de la aplicación multiusuario de Cenit. La maqueta anterior se conserva en
 - Cloud Firestore para perfiles, tickets y comentarios.
 - Rutas serverless de Vercel con Firebase Admin SDK para invitaciones y reportes; Resend envía correos de soporte y ventas.
 - Un claim `platformAdmin` independiente del rol del tenant protege la gestión global de empresas.
-- Un `companyId` de 10 dígitos en perfiles, tickets y reportes. Los custom claims y reglas de Firestore aíslan cada empresa.
+- Los ID nuevos de empresa tienen 4 dígitos (incluyendo ceros iniciales); se conservan y aceptan los ID antiguos de 10 dígitos. Los custom claims y reglas de Firestore aíslan cada empresa.
 - Las reglas de Firestore son la autoridad de acceso; ocultar acciones en la interfaz no constituye autorización.
 
 Los roles son `user` (solicitante), `agent` y `admin`. No hay registro público. La empresa se asigna al perfil y a los custom claims; el ID escrito en el login debe coincidir con esa asignación.
@@ -42,7 +42,7 @@ Requiere Node.js 22.
    npm run bootstrap-company -- "Vendors, S.A."
    ```
 
-   El script asigna un ID aleatorio único de 10 dígitos, agrega `companyId` a los perfiles/tickets/reportes actuales y actualiza los custom claims. El ID se muestra en **Usuarios** para que se lo compartas al equipo.
+   El script asigna un ID único de 4 dígitos si la empresa todavía no tiene uno; respeta los ID de 10 dígitos existentes, agrega `companyId` a los perfiles/tickets/reportes actuales y actualiza los custom claims. El ID se muestra en **Usuarios** para que se lo compartas al equipo.
 
 6. Despliega las reglas e índices:
 
@@ -50,7 +50,7 @@ Requiere Node.js 22.
    firebase deploy --only firestore:rules,firestore:indexes
    ```
 
-Para registrar otra empresa y su primer administrador, usa el script local con cuenta de servicio. Genera un ID de 10 dígitos único, crea la empresa y guarda el enlace de configuración de contraseña en `secrets/`:
+Para registrar otra empresa y su primer administrador, usa el script local con cuenta de servicio. Genera un ID único de 4 dígitos, crea la empresa y guarda el enlace de configuración de contraseña en `secrets/`:
 
 ```sh
 npm run create-company-admin -- "Nombre de empresa" admin@empresa.com "Nombre del administrador"
@@ -68,7 +68,7 @@ npm run set-platform-admin -- admin@vendedores.site
 
 El script asigna el custom claim `platformAdmin` y marca la empresa Vendors como propietaria de la plataforma, para impedir que se pause o elimine accidentalmente. La persona debe cerrar sesión e ingresar nuevamente. Guarda la cuenta de servicio y sus credenciales solo localmente.
 
-Desde **Empresas**, esa cuenta puede crear una empresa y enviar una invitación al correo del administrador inicial, pausar/reactivar la suscripción o marcar una empresa como eliminada. Pausar o eliminar bloquea el acceso de todos sus usuarios; eliminar es lógico y conserva tickets, perfiles y reportes. Las empresas eliminadas no se pueden reactivar. Cada inicio de sesión sincroniza los custom claims con el perfil vigente y rechaza empresas pausadas/eliminadas. El endpoint de sincronización y la gestión global requieren desplegar Vercel junto con la aplicación.
+Desde **Empresas**, esa cuenta puede crear una empresa y enviar una invitación al correo del administrador inicial, pausar/reactivar la suscripción o marcar una empresa como eliminada. Cada empresa nueva recibe un ID único de 4 dígitos, conservando ceros iniciales (por ejemplo, `0427`). Pausar o eliminar bloquea el acceso de todos sus usuarios; eliminar es lógico y conserva tickets, perfiles y reportes. Las empresas eliminadas no se pueden reactivar. Cada inicio de sesión sincroniza los custom claims con el perfil vigente y rechaza empresas pausadas/eliminadas. El endpoint de sincronización y la gestión global requieren desplegar Vercel junto con la aplicación.
 
 ## Invitaciones
 

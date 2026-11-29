@@ -14,7 +14,7 @@ if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
   const profileSnapshot = await db.doc(`users/${user.uid}`).get();
   const profile = profileSnapshot.data();
   if (!profileSnapshot.exists || profile.active !== true || profile.role !== 'admin'
-    || typeof profile.companyId !== 'string' || !/^\d{10}$/.test(profile.companyId)) {
+    || typeof profile.companyId !== 'string' || !/^(\d{4}|\d{10})$/.test(profile.companyId)) {
     throw new Error('La cuenta debe tener un perfil activo de administrador con empresa asignada.');
   }
   const companyRef = db.doc(`companies/${profile.companyId}`);

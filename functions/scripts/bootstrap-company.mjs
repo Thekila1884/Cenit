@@ -5,8 +5,8 @@ import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
 const companyName = process.argv[2]?.trim() || 'Vendors, S.A.';
 const requestedCompanyId = process.argv[3]?.trim();
-if (!companyName || companyName.length > 120 || (requestedCompanyId && !/^\d{10}$/.test(requestedCompanyId))) {
-  console.error('Uso: node --env-file=.env functions/scripts/bootstrap-company.mjs "Vendors, S.A." [id-de-10-digitos]');
+if (!companyName || companyName.length > 120 || (requestedCompanyId && !/^(\d{4}|\d{10})$/.test(requestedCompanyId))) {
+  console.error('Uso: node --env-file=.env functions/scripts/bootstrap-company.mjs "Vendors, S.A." [id-de-4-o-10-digitos]');
   process.exit(1);
 }
 
@@ -37,9 +37,13 @@ if (requestedCompanyId && existingCompanyId && requestedCompanyId !== existingCo
 
 let companyId = requestedCompanyId || existingCompanyId;
 if (!companyId) {
-  do {
-    companyId = randomInt(1_000_000_000, 10_000_000_000).toString();
-  } while (companiesSnapshot.docs.some((snapshot) => snapshot.id === companyId));
+  const usedCompanyIds = new Set(companiesSnapshot.docs.map((snapshot) => snapshot.id));
+  const firstCandidate = randomInt(0, 10_000);
+  const availableCompanyId = Array.from({ length: 10_000 }, (_, offset) =>
+    ((firstCandidate + offset) % 10_000).toString().padStart(4, '0'))
+    .find((candidate) => !usedCompanyIds.has(candidate));
+  if (!availableCompanyId) throw new Error('Se agotaron los ID de cuatro dígitos disponibles.');
+  companyId = availableCompanyId;
 }
 
 const companyRef = db.doc(`companies/${companyId}`);

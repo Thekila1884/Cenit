@@ -192,7 +192,7 @@ async function loadProfile(user: User): Promise<UserProfile> {
     throw new Error('La cuenta no está activa o sus permisos requieren revisión. Contacta al administrador.');
   }
   if (!['admin', 'agent', 'user'].includes(data.role)) throw new Error('El perfil tiene un rol no válido.');
-  if (!/^\d{10}$/.test(data.companyId)) throw new Error('El perfil no tiene un ID de empresa válido. Contacta al administrador.');
+  if (!/^(\d{4}|\d{10})$/.test(data.companyId)) throw new Error('El perfil no tiene un ID de empresa válido. Contacta al administrador.');
   return data;
 }
 
@@ -539,8 +539,8 @@ async function handleLogin(form: HTMLFormElement) {
   const companyId = String(data.get('companyId') ?? '').trim();
   const email = String(data.get('email') ?? '').trim();
   const password = String(data.get('password') ?? '');
-  if (!/^\d{10}$/.test(companyId)) {
-    renderLogin('Ingresa el ID de empresa de 10 dígitos.');
+  if (!/^(\d{4}|\d{10})$/.test(companyId)) {
+    renderLogin('Ingresa el ID de empresa de 4 dígitos o el ID anterior de 10 dígitos.');
     return;
   }
   loginCompanyId = companyId;
