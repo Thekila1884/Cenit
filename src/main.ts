@@ -121,6 +121,8 @@ let ticketTeams: TicketTeam[] = [];
 let ticketRouting: TicketRoutingMap = {};
 let ticketSettingsError = '';
 let expandedTicketCategoryIndex = -1;
+let settingsClassificationExpanded = false;
+let settingsFlowExpanded = false;
 let inventoryAssets: InventoryAsset[] = [];
 let inventoryCategories: InventoryCategory[] = [];
 let inventoryLocations: InventoryLocation[] = [];
@@ -571,6 +573,8 @@ function renderApp() {
               users,
               ticketSettingsError,
               expandedTicketCategoryIndex,
+              settingsClassificationExpanded,
+              settingsFlowExpanded,
             )
             : activeView === 'users' ? renderUsersTable(users, roleName) : activeView === 'reports'
             ? renderSystemReports(tickets, users, ticketTeams) : activeView === 'error-reports'
@@ -1736,6 +1740,12 @@ root.addEventListener('change', (event) => {
 root.addEventListener('click', async (event) => {
   const target = event.target;
   if (!(target instanceof Element)) return;
+  const settingsSummary = target.closest<HTMLElement>('[data-settings-section] > summary');
+  if (settingsSummary) {
+    const section = settingsSummary.parentElement?.dataset.settingsSection;
+    if (section === 'classification') settingsClassificationExpanded = !settingsClassificationExpanded;
+    if (section === 'flow') settingsFlowExpanded = !settingsFlowExpanded;
+  }
   const summary = target.closest<HTMLElement>('[data-ticket-category-summary]');
   if (summary) {
     const details = summary.closest<HTMLDetailsElement>('details[data-category-index]');
@@ -1919,6 +1929,8 @@ onAuthStateChanged(auth, async (user) => {
     ticketRouting = {};
     ticketSettingsError = '';
     expandedTicketCategoryIndex = -1;
+    settingsClassificationExpanded = false;
+    settingsFlowExpanded = false;
     inventoryAssets = [];
     inventoryCategories = [];
     inventoryLocations = [];

@@ -19,7 +19,7 @@ La navegación usa rutas con enlaces directos: `#/tickets/mine`, `#/tickets/all`
 
 ## Configuración de tickets
 
-Los administradores pueden configurar desde **Configuración** las categorías, tipos y fallas disponibles en el formulario de tickets. También pueden crear equipos con varios agentes y definir responsables —personas, equipos o ambos— para cada combinación de categoría, tipo y falla. Las reglas asignan automáticamente los tickets nuevos; el personal de soporte puede ajustar después varios responsables desde el detalle del ticket. Las opciones se guardan por empresa en `companySettings/{companyId}`; por ejemplo, `Periféricos → Mouse → Dañado / Sin batería / No funciona`. Los demás usuarios de la misma empresa pueden seleccionar esas opciones al crear tickets. El campo visible **Asunto** conserva el nombre interno `title` para no afectar los tickets existentes.
+Los administradores pueden configurar desde **Configuración** las categorías, tipos y fallas disponibles en el formulario de tickets. Las secciones **Clasificación de tickets** y **Flujo de tickets** se pueden expandir y contraer. También pueden crear equipos con varios agentes y definir responsables —personas, equipos o ambos— para cada combinación de categoría, tipo y falla. Las reglas asignan automáticamente los tickets nuevos; el personal de soporte puede ajustar después varios responsables desde el detalle del ticket. Las opciones se guardan por empresa en `companySettings/{companyId}`; por ejemplo, `Periféricos → Mouse → Dañado / Sin batería / No funciona`. Los demás usuarios de la misma empresa pueden seleccionar esas opciones al crear tickets. El campo visible **Asunto** conserva el nombre interno `title` para no afectar los tickets existentes.
 
 ## Inventario de TI
 
