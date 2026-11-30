@@ -3,10 +3,12 @@ import {
   PRIORITY_LABELS,
   STATUS_LABELS,
   type Ticket,
+  type TicketAttachment,
   type TicketCategoryOption,
   type TicketComment,
   type UserProfile,
 } from '../types';
+import { formatAttachmentSize, TICKET_ATTACHMENT_ACCEPT } from './ticket-attachments';
 
 interface TicketDetailOptions {
   isStaff: boolean;
@@ -56,6 +58,7 @@ export function renderTicketDetailDialog(
   ticket: Ticket,
   comments: TicketComment[],
   options: TicketDetailOptions,
+  attachmentsAvailable: boolean,
 ) {
   const assignee = options.users.find((user) => user.uid === ticket.assignedTo);
   return `
@@ -81,12 +84,24 @@ export function renderTicketDetailDialog(
           ${comments.length ? comments.map((comment) => `
             <article class="ticket-chat-message ${comment.authorId === options.currentUserId ? 'message-own' : 'message-other'}">
               <div class="chat-message-meta"><strong>${escapeHtml(comment.authorName)}</strong><time>${options.formatDate(comment.createdAt)}</time></div>
-              <p>${escapeHtml(comment.text)}</p>
+              ${comment.text ? `<p>${escapeHtml(comment.text)}</p>` : ''}
+              ${comment.attachments?.length ? `<ul class="ticket-attachments">${comment.attachments.map((attachment: TicketAttachment) => `
+                <li><button class="attachment-download" type="button" data-action="download-ticket-attachment" data-ticket-id="${escapeHtml(ticket.id)}" data-comment-id="${escapeHtml(comment.id)}" data-path="${escapeHtml(attachment.path)}" data-name="${escapeHtml(attachment.name)}" ${attachmentsAvailable ? '' : 'disabled'}>
+                  <span aria-hidden="true">↧</span><strong>${escapeHtml(attachment.name)}</strong><small>${formatAttachmentSize(attachment.size)}</small>
+                </button></li>`).join('')}</ul>` : ''}
             </article>`).join('') : '<p class="ticket-chat-empty">Aún no hay mensajes. Inicia la conversación.</p>'}
         </div>
         <form id="comment-form" class="ticket-chat-composer" data-id="${escapeHtml(ticket.id)}">
-          <textarea name="comment" rows="2" maxlength="4000" required aria-label="Mensaje" placeholder="Escribe un mensaje…"></textarea>
-          <button class="button primary" type="submit" aria-label="Enviar mensaje">Enviar</button>
+          <textarea name="comment" rows="2" maxlength="4000" aria-label="Mensaje" placeholder="Escribe un mensaje…"></textarea>
+          <div class="chat-composer-actions">
+            <label class="attachment-picker ${attachmentsAvailable ? '' : 'attachment-picker-disabled'}">
+              <span aria-hidden="true">＋</span><span>Adjuntar</span>
+              <input name="attachments" type="file" multiple accept="${TICKET_ATTACHMENT_ACCEPT}" ${attachmentsAvailable ? '' : 'disabled'} aria-label="Adjuntar documentos, imágenes o videos">
+            </label>
+            <button class="button primary" type="submit" aria-label="Enviar mensaje">Enviar</button>
+          </div>
+          <small class="attachment-help">${attachmentsAvailable ? 'Hasta 5 archivos · 20 MB por archivo' : 'Adjuntos no configurados en este proyecto'}</small>
+          <div class="selected-attachments" aria-live="polite"></div>
         </form>
       </aside>
     </div>`;

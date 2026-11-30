@@ -7,6 +7,7 @@ Base de la aplicación multiusuario de Cenit. La maqueta anterior se conserva en
 - Vite + TypeScript para la aplicación web.
 - Firebase Authentication para inicio de sesión con correo y contraseña.
 - Cloud Firestore para perfiles, tickets y comentarios.
+- Supabase Storage para adjuntos privados de conversaciones (hasta 5 por mensaje y 20 MB cada uno); las rutas de Vercel validan el usuario y el acceso al ticket antes de emitir enlaces temporales.
 - Rutas serverless de Vercel con Firebase Admin SDK para invitaciones y reportes; Resend envía correos de soporte y ventas.
 - Un claim `platformAdmin` independiente del rol del tenant protege la gestión global de empresas.
 - Los ID nuevos de empresa tienen 4 dígitos (incluyendo ceros iniciales); se conservan y aceptan los ID antiguos de 10 dígitos. Los custom claims y reglas de Firestore aíslan cada empresa.
@@ -24,8 +25,8 @@ Los administradores pueden configurar desde **Configuración** las categorías, 
 
 Requiere Node.js 22.
 
-1. Crea un proyecto Firebase y habilita Authentication con proveedor de correo/contraseña y Firestore.
-2. Copia `.env.example` a `.env` y completa los valores de configuración web. Configura localmente `GOOGLE_APPLICATION_CREDENTIALS` para que apunte al archivo de cuenta de servicio ignorado por Git.
+1. Crea un proyecto Firebase y habilita Authentication con proveedor de correo/contraseña y Firestore. Crea también un proyecto Supabase y un bucket privado llamado `ticket-attachments`, con límite de 20 MB y los tipos MIME admitidos por la interfaz.
+2. Copia `.env.example` a `.env` y completa Firebase y Supabase: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SUPABASE_STORAGE_BUCKET` y `SUPABASE_SERVICE_ROLE_KEY`. La clave `SUPABASE_SERVICE_ROLE_KEY` solo se usa en servidor y nunca debe tener prefijo `VITE_`. Configura localmente `GOOGLE_APPLICATION_CREDENTIALS` para que apunte al archivo de cuenta de servicio ignorado por Git.
 3. Instala dependencias e inicia Vercel localmente para disponer de los endpoints `/api` que verifican la sesión y el estado de la empresa:
 
    ```sh
@@ -44,11 +45,13 @@ Requiere Node.js 22.
 
    El script asigna un ID único de 4 dígitos si la empresa todavía no tiene uno; respeta los ID de 10 dígitos existentes, agrega `companyId` a los perfiles/tickets/reportes actuales y actualiza los custom claims. El ID se muestra en **Usuarios** para que se lo compartas al equipo.
 
-6. Despliega las reglas e índices:
+6. Despliega las reglas e índices de Firestore:
 
    ```sh
-   firebase deploy --only firestore:rules,firestore:indexes
+   npm run deploy:rules
    ```
+
+   Los adjuntos se cargan a Supabase con enlaces temporales emitidos después de verificar en el servidor que la cuenta esté activa y tenga acceso al ticket.
 
 Para registrar otra empresa y su primer administrador, usa el script local con cuenta de servicio. Genera un ID único de 4 dígitos, crea la empresa y guarda el enlace de configuración de contraseña en `secrets/`:
 
@@ -82,6 +85,10 @@ En cada plan, **Contactar con ventas** abre un formulario con el plan selecciona
 
 Configura estas variables en **Vercel → Project Settings → Environment Variables** y vuelve a desplegar el proyecto:
 
+- `VITE_SUPABASE_URL`: URL del proyecto Supabase.
+- `VITE_SUPABASE_ANON_KEY`: clave pública/anon de Supabase.
+- `VITE_SUPABASE_STORAGE_BUCKET`: nombre del bucket privado de adjuntos, por defecto `ticket-attachments`.
+- `SUPABASE_SERVICE_ROLE_KEY`: clave de servidor para emitir enlaces temporales y limpiar cargas fallidas. Es un secreto; nunca debe publicarse en el navegador.
 - `RESEND_API_KEY`: clave privada de Resend.
 - `RESEND_FROM_EMAIL` (opcional): remitente verificado; por defecto es `Cenit <soporte@vendedores.site>`.
 - `FIREBASE_SERVICE_ACCOUNT_JSON`: contenido JSON de una cuenta de servicio de Firebase con acceso a Authentication y Firestore. Es un secreto de servidor: no uses prefijo `VITE_`, no lo pongas en archivos versionados y no lo compartas en chats.
@@ -98,7 +105,7 @@ Instala Firebase CLI, inicia sesión y selecciona el proyecto para desplegar las
 firebase login
 firebase use --add
 npm run build
-firebase deploy --only firestore:rules,firestore:indexes
+npm run deploy:rules
 ```
 
 En Vercel, configura las variables de Resend y Firebase Admin indicadas arriba y despliega la aplicación. Configura los dominios autorizados de Authentication antes de habilitar usuarios. La aplicación web y sus rutas Vercel no requieren Cloud Functions; si también usas los endpoints callable existentes, despliega sus validaciones actualizadas con `npm run deploy:functions` (puede requerir el plan Blaze).
@@ -110,6 +117,7 @@ En Vercel, configura las variables de Resend y Firebase Admin indicadas arriba y
 - `tickets/{ticketId}`: solicitud y estado operativo, siempre asociada a un `companyId`.
 - `companySettings/{companyId}`: categorías de tickets de la empresa; lectura para miembros activos y escritura exclusiva de administradores del mismo tenant.
 - `tickets/{ticketId}/comments/{commentId}`: actividad escrita como comentarios inmutables.
+- `ticket-attachments/{companyId}/{ticketId}/{uid}/{fileId}`: objetos privados en Supabase Storage vinculados a mensajes; la API de Vercel comprueba el tenant, el ticket y el mensaje antes de emitir enlaces temporales.
 - `errorReports/{reportId}`: reportes enviados al soporte, con lectura y revisión limitadas a administradores de la empresa asociada.
 
 Las reglas dan acceso a los solicitantes solo a tickets propios y a los roles de soporte acceso operativo dentro de su empresa. La maqueta HTML independiente usa `localStorage` y sus datos no se importan automáticamente a Firestore.

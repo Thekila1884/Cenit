@@ -16,9 +16,10 @@
     "create-company-admin": "node --env-file=.env functions/scripts/create-company-admin.mjs",
     "deploy:rules": "firebase deploy --only firestore:rules,firestore:indexes",
     "deploy:functions": "npm --prefix functions run build && firebase deploy --only functions",
-    "deploy": "firebase deploy --only firestore:rules,firestore:indexes"
+    "deploy": "npm run deploy:rules"
   },
   "dependencies": {
+    "@supabase/storage-js": "^2.119.2",
     "firebase": "^11.10.0",
     "firebase-admin": "13.5.0"
   },

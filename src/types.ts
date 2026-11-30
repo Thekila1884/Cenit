@@ -57,7 +57,15 @@ export interface TicketComment {
   authorId: string;
   authorName: string;
   text: string;
+  attachments?: TicketAttachment[];
   createdAt: Timestamp | null;
+}
+
+export interface TicketAttachment {
+  path: string;
+  name: string;
+  contentType: string;
+  size: number;
 }
 
 export interface ErrorReport {
