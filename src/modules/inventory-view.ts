@@ -5,6 +5,8 @@ import type {
   InventoryHistoryEntry,
   InventoryLocation,
   InventoryStatus,
+  InventorySpecificationField,
+  InventorySpecificationType,
   UserProfile,
 } from '../types';
 
@@ -17,7 +19,41 @@ export const INVENTORY_STATUS_LABELS: Record<InventoryStatus, string> = {
   lost: 'Extraviado',
 };
 
-const specificationValuesByForm = new WeakMap<HTMLFormElement, Record<string, string>>();
+const specificationValuesByForm = new WeakMap<HTMLFormElement, {
+  values: Record<string, string>;
+  types: Record<string, InventorySpecificationType>;
+}>();
+
+export const INVENTORY_SPECIFICATION_TYPE_LABELS: Record<InventorySpecificationType, string> = {
+  text: 'Texto',
+  number: 'Número',
+  date: 'Fecha',
+  checkbox: 'Casilla',
+};
+
+function isInventorySpecificationType(value: string): value is InventorySpecificationType {
+  return Object.hasOwn(INVENTORY_SPECIFICATION_TYPE_LABELS, value);
+}
+
+export function normalizeInventorySpecificationFields(value: unknown): InventorySpecificationField[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry) => {
+    const name = typeof entry === 'string'
+      ? entry.trim()
+      : isRecord(entry) && typeof entry.name === 'string'
+        ? entry.name.trim()
+        : '';
+    const type = isRecord(entry) && typeof entry.type === 'string'
+      && isInventorySpecificationType(entry.type)
+      ? entry.type
+      : 'text';
+    return name ? [{ name, type }] : [];
+  }).slice(0, 20);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
 
 function formatInventoryDate(value: string) {
   if (!value) return '—';
@@ -54,81 +90,189 @@ function renderInventoryAssetRows(
     </article>`).join('')}</div>`;
 }
 
-function renderSpecificationRow(name: string, value: string, custom: boolean) {
-  return `<div class="inventory-spec-row" data-inventory-spec-row>
+function renderSpecificationValue(type: InventorySpecificationType, value: string) {
+  if (type === 'checkbox') {
+    return `<input data-inventory-spec-value type="checkbox" ${value === 'true' ? 'checked' : ''} aria-label="Valor de especificación">`;
+  }
+  return `<input data-inventory-spec-value type="${type}" maxlength="200" value="${escapeHtml(value)}" placeholder="Valor" aria-label="Valor de especificación">`;
+}
+
+function renderSpecificationTypeSelect(type: InventorySpecificationType, disabled: boolean) {
+  return `<select data-inventory-spec-type aria-label="Tipo de campo" ${disabled ? 'disabled' : ''}>${Object.entries(INVENTORY_SPECIFICATION_TYPE_LABELS).map(([key, label]) => `<option value="${key}" ${type === key ? 'selected' : ''}>${label}</option>`).join('')}</select>`;
+}
+
+function renderSpecificationRow(name: string, value: string, type: InventorySpecificationType, custom: boolean) {
+  return `<div class="inventory-spec-row" data-inventory-spec-row data-inventory-spec-custom="${custom}">
     <input data-inventory-spec-name maxlength="60" aria-label="Nombre de especificación" value="${escapeHtml(name)}" ${custom ? 'placeholder="Ej. Color"' : 'readonly'}>
-    <input data-inventory-spec-value maxlength="200" aria-label="Valor de especificación" value="${escapeHtml(value)}" placeholder="Ej. 16 GB">
+    ${renderSpecificationTypeSelect(type, !custom)}
+    ${renderSpecificationValue(type, value)}
     ${custom ? '<button class="button secondary compact-button" type="button" data-action="inventory-remove-spec" aria-label="Quitar especificación">×</button>' : ''}
   </div>`;
 }
 
-function renderSpecificationRows(category: InventoryCategory | undefined, values: Record<string, string>) {
-  const categoryFields = (category?.specificationFields ?? [])
-    .filter((field): field is string => typeof field === 'string' && Boolean(field.trim()));
-  const categoryKeys = new Set(categoryFields.map((field) => field.toLocaleLowerCase()));
+function renderSpecificationRows(
+  category: InventoryCategory | undefined,
+  values: Record<string, string>,
+  types: Record<string, InventorySpecificationType>,
+  categories: InventoryCategory[],
+) {
+  const categoryFields = normalizeInventorySpecificationFields(category?.specificationFields);
+  const categoryKeys = new Set(categories.flatMap((item) =>
+    normalizeInventorySpecificationFields(item.specificationFields).map((field) => field.name.toLocaleLowerCase())));
   const categoryRows = categoryFields.map((field) => renderSpecificationRow(
-    field,
-    Object.entries(values).find(([name]) => name.toLocaleLowerCase() === field.toLocaleLowerCase())?.[1] ?? '',
+    field.name,
+    Object.entries(values).find(([name]) => name.toLocaleLowerCase() === field.name.toLocaleLowerCase())?.[1] ?? '',
+    field.type,
     false,
   ));
   const customRows = Object.entries(values)
     .filter(([name]) => !categoryKeys.has(name.toLocaleLowerCase()))
-    .map(([name, value]) => renderSpecificationRow(name, value, true));
+    .map(([name, value]) => renderSpecificationRow(name, value, types[name] ?? 'text', true));
   return [...categoryRows, ...customRows].join('');
 }
 
+function inventorySpecificationFormState(form: HTMLFormElement) {
+  const existing = specificationValuesByForm.get(form);
+  if (existing) return existing;
+  const rawValues: unknown = JSON.parse(form.dataset.inventorySpecifications ?? '{}');
+  const rawTypes: unknown = JSON.parse(form.dataset.inventorySpecificationTypes ?? '{}');
+  if (!isRecord(rawValues) || !isRecord(rawTypes)) {
+    throw new Error('No se pudieron cargar las especificaciones guardadas del equipo.');
+  }
+  const values = Object.fromEntries(
+    Object.entries(rawValues).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+  );
+  const types = Object.fromEntries(
+    Object.entries(rawTypes).filter((entry): entry is [string, InventorySpecificationType] =>
+      typeof entry[1] === 'string' && isInventorySpecificationType(entry[1])),
+  );
+  const state = { values, types };
+  specificationValuesByForm.set(form, state);
+  return state;
+}
+
 export function updateInventorySpecificationFields(form: HTMLFormElement, categories: InventoryCategory[]) {
-  const values = specificationValuesByForm.get(form) ?? {};
+  const state = inventorySpecificationFormState(form);
   const categoryId = form.querySelector<HTMLSelectElement>('[data-inventory-category]')?.value;
   const category = categories.find((item) => item.id === categoryId);
-  const currentCategoryNames = new Set((category?.specificationFields ?? [])
-    .filter((field): field is string => typeof field === 'string')
-    .map((field) => field.toLocaleLowerCase()));
-  const allCategoryNames = new Set(categories.flatMap((item) => item.specificationFields ?? [])
-    .filter((field): field is string => typeof field === 'string')
-    .map((field) => field.toLocaleLowerCase()));
+  const currentCategoryFields = normalizeInventorySpecificationFields(category?.specificationFields);
+  const currentCategoryNames = new Set(currentCategoryFields.map((field) => field.name.toLocaleLowerCase()));
+  const allCategoryNames = new Set(categories.flatMap((item) =>
+    normalizeInventorySpecificationFields(item.specificationFields).map((field) => field.name.toLocaleLowerCase())));
   const visibleNames = new Set<string>();
   form.querySelectorAll<HTMLElement>('[data-inventory-spec-row]').forEach((row) => {
     const name = row.querySelector<HTMLInputElement>('[data-inventory-spec-name]')?.value.trim();
-    const value = row.querySelector<HTMLInputElement>('[data-inventory-spec-value]')?.value.trim() ?? '';
+    const valueControl = row.querySelector<HTMLInputElement>('[data-inventory-spec-value]');
+    const value = valueControl?.type === 'checkbox'
+      ? String(valueControl.checked)
+      : valueControl?.value.trim() ?? '';
     if (name) {
       const normalizedName = name.toLocaleLowerCase();
       if (allCategoryNames.has(normalizedName) && !currentCategoryNames.has(normalizedName)) return;
-      const existingName = Object.keys(values).find((key) => key.toLocaleLowerCase() === name.toLocaleLowerCase());
-      if (existingName && existingName !== name) delete values[existingName];
-      values[name] = value;
+      const existingName = Object.keys(state.values).find((key) => key.toLocaleLowerCase() === normalizedName);
+      if (existingName && existingName !== name) {
+        delete state.values[existingName];
+        delete state.types[existingName];
+      }
+      state.values[name] = value;
+      const selectedType = row.querySelector<HTMLSelectElement>('[data-inventory-spec-type]')?.value ?? 'text';
+      state.types[name] = isInventorySpecificationType(selectedType) ? selectedType : 'text';
       visibleNames.add(normalizedName);
     }
   });
-  Object.keys(values).forEach((name) => {
-    if (!visibleNames.has(name.toLocaleLowerCase())) delete values[name];
+  Object.keys(state.values).forEach((name) => {
+    if (!visibleNames.has(name.toLocaleLowerCase()) && !allCategoryNames.has(name.toLocaleLowerCase())) {
+      delete state.values[name];
+      delete state.types[name];
+    }
   });
-  specificationValuesByForm.set(form, values);
+  specificationValuesByForm.set(form, state);
   const fields = form.querySelector<HTMLElement>('[data-inventory-spec-fields]');
-  if (fields) fields.innerHTML = renderSpecificationRows(category, values);
+  if (fields) fields.innerHTML = renderSpecificationRows(category, state.values, state.types, categories);
 }
 
 export function inventorySpecificationsFromForm(form: HTMLFormElement) {
-  const values: Record<string, string> = {};
+  const specifications: Record<string, string> = {};
+  const specificationTypes: Record<string, InventorySpecificationType> = {};
   const names = new Set<string>();
   const rows = form.querySelectorAll<HTMLElement>('[data-inventory-spec-row]');
   if (rows.length > 30) throw new Error('Cada equipo puede tener hasta 30 especificaciones.');
   rows.forEach((row) => {
     const name = row.querySelector<HTMLInputElement>('[data-inventory-spec-name]')?.value.trim() ?? '';
-    const value = row.querySelector<HTMLInputElement>('[data-inventory-spec-value]')?.value.trim() ?? '';
-    if (!name && !value) return;
-    if (!name || !value || name.length > 60 || value.length > 200
-      || names.has(name.toLocaleLowerCase())) {
-      throw new Error('Completa cada especificación con un nombre y un valor únicos.');
+    const valueControl = row.querySelector<HTMLInputElement>('[data-inventory-spec-value]');
+    const value = valueControl?.type === 'checkbox'
+      ? String(valueControl.checked)
+      : valueControl?.value.trim() ?? '';
+    const custom = row.dataset.inventorySpecCustom === 'true';
+    const selectedType = row.querySelector<HTMLSelectElement>('[data-inventory-spec-type]')?.value ?? 'text';
+    const type = isInventorySpecificationType(selectedType) ? selectedType : 'text';
+    if (!name) {
+      if (custom && (valueControl?.type === 'checkbox' ? value === 'true' : Boolean(value))) {
+        throw new Error('Completa el nombre de cada especificación adicional.');
+      }
+      if (custom) return;
+      throw new Error('Cada especificación de categoría debe tener un nombre.');
+    }
+    if (name.length > 60 || value.length > 200 || names.has(name.toLocaleLowerCase())) {
+      throw new Error('Cada especificación debe tener un nombre único de hasta 60 caracteres y un valor de hasta 200 caracteres.');
     }
     names.add(name.toLocaleLowerCase());
-    values[name] = value;
+    specifications[name] = value;
+    specificationTypes[name] = type;
   });
-  return values;
+  return { specifications, specificationTypes };
 }
 
 export function renderInventoryCustomSpecificationRow() {
-  return renderSpecificationRow('', '', true);
+  return renderSpecificationRow('', '', 'text', true);
+}
+
+export function updateInventorySpecificationType(row: HTMLElement) {
+  const typeSelect = row.querySelector<HTMLSelectElement>('[data-inventory-spec-type]');
+  const valueControl = row.querySelector<HTMLInputElement>('[data-inventory-spec-value]');
+  if (!typeSelect || !valueControl || !isInventorySpecificationType(typeSelect.value)) return;
+  if (typeSelect.value === 'checkbox') {
+    const checked = valueControl.type === 'checkbox' ? valueControl.checked : valueControl.value === 'true';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.dataset.inventorySpecValue = '';
+    checkbox.setAttribute('aria-label', 'Valor de especificación');
+    checkbox.checked = checked;
+    valueControl.replaceWith(checkbox);
+    return;
+  }
+  const value = valueControl.type === 'checkbox'
+    ? (typeSelect.value === 'text' ? String(valueControl.checked) : '')
+    : valueControl.value;
+  valueControl.type = typeSelect.value;
+  valueControl.value = value;
+}
+
+export function renderInventorySpecificationDefinitionRow(field: InventorySpecificationField = { name: '', type: 'text' }) {
+  return `<div class="inventory-category-spec-row" data-inventory-category-spec-row>
+    <input data-category-spec-name maxlength="60" value="${escapeHtml(field.name)}" placeholder="Ej. Memoria RAM" aria-label="Nombre de especificación">
+    <select data-category-spec-type aria-label="Tipo de campo">${Object.entries(INVENTORY_SPECIFICATION_TYPE_LABELS).map(([key, label]) => `<option value="${key}" ${field.type === key ? 'selected' : ''}>${label}</option>`).join('')}</select>
+    <button class="button secondary compact-button" type="button" data-action="inventory-remove-category-spec" aria-label="Quitar especificación">×</button>
+  </div>`;
+}
+
+export function inventorySpecificationFieldsFromForm(form: HTMLFormElement) {
+  const rows = form.querySelectorAll<HTMLElement>('[data-inventory-category-spec-row]');
+  const fields: InventorySpecificationField[] = [];
+  const names = new Set<string>();
+  rows.forEach((row) => {
+    const name = row.querySelector<HTMLInputElement>('[data-category-spec-name]')?.value.trim() ?? '';
+    const selectedType = row.querySelector<HTMLSelectElement>('[data-category-spec-type]')?.value ?? 'text';
+    if (!name) return;
+    if (name.length > 60 || !isInventorySpecificationType(selectedType)
+      || names.has(name.toLocaleLowerCase())) {
+      throw new Error('Usa nombres únicos de hasta 60 caracteres y selecciona un tipo válido para cada especificación.');
+    }
+    names.add(name.toLocaleLowerCase());
+    fields.push({ name, type: selectedType });
+  });
+  if (fields.length > 20) throw new Error('Cada categoría admite hasta 20 especificaciones.');
+  return fields;
 }
 
 export function renderInventoryPage(
@@ -213,8 +357,9 @@ export function renderInventoryAssetForm(
   const activeLocations = locations.filter((location) => location.active);
   const selectedCategory = activeCategories.find((category) => category.id === asset?.categoryId) ?? activeCategories[0];
   const initialSpecifications = asset?.specifications ?? {};
+  const initialSpecificationTypes = asset?.specificationTypes ?? {};
   return `
-    <form id="inventory-asset-form" class="dialog-content" data-asset-id="${escapeHtml(asset?.id ?? '')}">
+    <form id="inventory-asset-form" class="dialog-content" data-asset-id="${escapeHtml(asset?.id ?? '')}" data-inventory-specifications="${escapeHtml(JSON.stringify(initialSpecifications))}" data-inventory-specification-types="${escapeHtml(JSON.stringify(initialSpecificationTypes))}">
       <div class="dialog-heading"><div><p class="eyebrow">${asset ? 'ACTUALIZAR ACTIVO' : 'NUEVO ACTIVO'}</p><h2>${asset ? 'Editar equipo' : 'Registrar equipo'}</h2></div><button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button></div>
       ${!activeCategories.length || !activeLocations.length ? '<div class="notice error">Crea al menos una categoría y una ubicación antes de registrar equipos.</div>' : ''}
       <div class="form-grid">
@@ -232,22 +377,29 @@ export function renderInventoryAssetForm(
       </div>
       <section class="inventory-specifications">
         <div class="inventory-specifications-heading"><div><h3>Especificaciones</h3><p class="muted">Incluye características del equipo; las de la categoría aparecen listas para completar.</p></div><button class="button secondary compact-button" type="button" data-action="inventory-add-spec">＋ Especificación</button></div>
-        <div class="inventory-spec-fields" data-inventory-spec-fields>${renderSpecificationRows(selectedCategory, initialSpecifications)}</div>
+        <div class="inventory-spec-fields" data-inventory-spec-fields>${renderSpecificationRows(selectedCategory, initialSpecifications, initialSpecificationTypes, categories)}</div>
       </section>
       <label>Notas<textarea name="notes" rows="3" maxlength="1000" placeholder="Condición, accesorios u otra información">${escapeHtml(asset?.notes ?? '')}</textarea></label>
+      <label class="inventory-qr-option"><input name="generateQr" type="checkbox" value="true"> Generar y mostrar el QR al guardar</label>
       <div class="dialog-actions"><button class="button secondary" type="button" data-action="close-modal">Cancelar</button><button class="button primary" type="submit" ${!activeCategories.length || !activeLocations.length ? 'disabled' : ''}>${asset ? 'Guardar equipo' : 'Registrar equipo'}</button></div>
     </form>`;
 }
 
 export function renderInventoryDefinitionForm(kind: 'category' | 'location', item?: InventoryCategory | InventoryLocation) {
   const label = kind === 'category' ? 'categoría' : 'ubicación';
-  const specificationFields = item && 'specificationFields' in item ? item.specificationFields ?? [] : [];
+  const specificationFields = item && 'specificationFields' in item
+    ? normalizeInventorySpecificationFields(item.specificationFields)
+    : [];
   return `
     <form id="inventory-definition-form" class="dialog-content" data-kind="${kind}" data-id="${escapeHtml(item?.id ?? '')}">
       <div class="dialog-heading"><div><p class="eyebrow">INVENTARIO DE TI</p><h2>${item ? 'Editar' : 'Agregar'} ${label}</h2></div><button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button></div>
       <label>Nombre<input name="name" maxlength="80" required value="${escapeHtml(item?.name ?? '')}" placeholder="${kind === 'category' ? 'Ej. Computadoras' : 'Ej. Oficina principal'}"></label>
       <label>Descripción<textarea name="description" rows="3" maxlength="250" placeholder="Información opcional">${escapeHtml(item?.description ?? '')}</textarea></label>
-      ${kind === 'category' ? `<label>Especificaciones de la categoría<textarea name="specificationFields" rows="4" maxlength="1200" placeholder="Una especificación por línea, por ejemplo:&#10;Procesador&#10;Memoria RAM&#10;Almacenamiento">${escapeHtml(specificationFields.join('\n'))}</textarea><small class="muted">Hasta 20 características; aparecerán para completar en cada equipo de esta categoría.</small></label>` : ''}
+      ${kind === 'category' ? `<section class="inventory-category-specifications">
+        <div class="inventory-specifications-heading"><div><h3>Especificaciones de la categoría</h3><p class="muted">Cada característica tendrá su propio campo y tipo.</p></div><button class="button secondary compact-button" type="button" data-action="inventory-add-category-spec">＋ Añadir campo</button></div>
+        <div class="inventory-category-spec-fields" data-inventory-category-specifications>${specificationFields.map((field) => renderInventorySpecificationDefinitionRow(field)).join('') || renderInventorySpecificationDefinitionRow()}</div>
+        <small class="muted">Hasta 20 características. Aparecerán por separado al completar cada equipo.</small>
+      </section>` : ''}
       <div class="dialog-actions"><button class="button secondary" type="button" data-action="close-modal">Cancelar</button><button class="button primary" type="submit">Guardar</button></div>
     </form>`;
 }
@@ -269,7 +421,12 @@ export function renderInventoryDetailDialog(asset: InventoryAsset, history: Inve
         <div><small>Último mantenimiento</small><strong>${formatInventoryDate(asset.lastMaintenanceDate)}</strong></div>
         <div><small>Última revisión</small><strong>${formatInventoryDate(asset.lastInspectionDate)}</strong></div>
       </div>
-      ${customSpecifications.length ? `<section class="inventory-detail-specs"><h3>Especificaciones del equipo</h3><div>${customSpecifications.map(([name, value]) => `<div><small>${escapeHtml(name)}</small><strong>${escapeHtml(value)}</strong></div>`).join('')}</div></section>` : ''}
+      ${customSpecifications.length ? `<section class="inventory-detail-specs"><h3>Especificaciones del equipo</h3><div>${customSpecifications.map(([name, value]) => {
+        const displayValue = asset.specificationTypes?.[name] === 'checkbox'
+          ? value === 'true' ? 'Sí' : 'No'
+          : value;
+        return `<div><small>${escapeHtml(name)}</small><strong>${escapeHtml(displayValue)}</strong></div>`;
+      }).join('')}</div></section>` : ''}
       ${asset.notes ? `<p class="inventory-notes">${escapeHtml(asset.notes)}</p>` : ''}
       ${canManage ? `<form id="inventory-log-form" class="inventory-log-form" data-id="${escapeHtml(asset.id)}">
         <h3>Registrar mantenimiento o revisión</h3>
@@ -294,7 +451,11 @@ export function renderInventoryCategoryHistoryDialog(category: InventoryCategory
     </section>`;
 }
 
-export function renderInventoryQrDialog(asset: InventoryAsset, qrDataUrl: string, assetUrl: string) {
+export function renderInventoryQrDialog(
+  asset: Pick<InventoryAsset, 'id' | 'assetTag' | 'name'>,
+  qrDataUrl: string,
+  assetUrl: string,
+) {
   return `
     <section class="inventory-qr-dialog">
       <div class="dialog-heading"><div><p class="eyebrow">${escapeHtml(asset.assetTag)}</p><h2>QR del equipo</h2><p class="muted">${escapeHtml(asset.name)}</p></div><button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button></div>

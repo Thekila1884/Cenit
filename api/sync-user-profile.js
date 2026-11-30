@@ -32,6 +32,12 @@ export default async function handler(request, response) {
     const profileSnapshot = await profileRef.get();
     if (!profileSnapshot.exists) throw new HttpError(403, 'El perfil no está autorizado.');
     const profile = profileSnapshot.data();
+    if (profile.deletedAt) {
+      throw new HttpError(
+        403,
+        'Tu acceso fue eliminado por un administrador. Si crees que esto fue un error, pulsa «Reportar error» para solicitar una revisión.',
+      );
+    }
     if (profile.uid !== claims.uid || profile.active !== true
       || !roles.has(profile.role) || !isValidCompanyId(profile.companyId)) {
       throw new HttpError(403, 'El perfil está inactivo o requiere revisión.');

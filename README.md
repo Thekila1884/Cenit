@@ -15,7 +15,7 @@ Base de la aplicación multiusuario de Cenit. La maqueta anterior se conserva en
 
 Los roles son `user` (solicitante), `agent` y `admin`. No hay registro público. La empresa se asigna al perfil y a los custom claims; el ID escrito en el login debe coincidir con esa asignación.
 
-La navegación usa rutas con enlaces directos: `#/tickets/mine`, `#/tickets/all`, `#/admin/users`, `#/admin/reports`, `#/admin/error-reports`, `#/platform/companies`, `#/admin/settings` y `#/inventory`. La ruta de empresas solo se muestra a una cuenta con el claim de plataforma y sus operaciones también se autorizan en el servidor.
+La navegación usa rutas con enlaces directos: `#/tickets/mine`, `#/tickets/all`, `#/admin/users`, `#/admin/reports`, `#/admin/error-reports`, `#/platform/companies`, `#/admin/settings` y `#/inventory`. La ruta de empresas solo se muestra a una cuenta administradora con el claim de plataforma perteneciente a la empresa `2391046346`; el servidor valida el mismo ID antes de permitir operaciones.
 
 ## Configuración de tickets
 
@@ -23,7 +23,7 @@ Los administradores pueden configurar desde **Configuración** las categorías, 
 
 ## Inventario de TI
 
-El inventario se actualiza en tiempo real por empresa. Administradores y agentes pueden registrar equipos, clasificarlos, ubicarlos, asignar responsables, actualizar su estado y guardar mantenimientos o revisiones. Cada activo tiene un QR que abre su ficha interna después de iniciar sesión; el botón **Escanear QR** permite localizarlo con la cámara. Las categorías pueden definir hasta 20 especificaciones sugeridas y cada equipo puede guardar hasta 30 valores personalizados. La ficha conserva una bitácora inmutable de cambios y actividades; las categorías mantienen su propia bitácora de creación y edición. Los usuarios solicitantes solo ven los equipos asignados a su cuenta. Los activos retirados o extraviados se conservan para mantener el historial.
+El inventario se actualiza en tiempo real por empresa. Administradores y agentes pueden registrar equipos, clasificarlos, ubicarlos, asignar responsables, actualizar su estado y guardar mantenimientos o revisiones. Al registrar o editar un equipo, se puede marcar **Generar y mostrar el QR al guardar**; el botón **Escanear QR** permite localizarlo con la cámara. Las categorías pueden definir hasta 20 especificaciones individuales de tipo texto, número, fecha o casilla, y cada equipo puede guardar hasta 30 valores personalizados. La ficha conserva una bitácora inmutable de cambios y actividades; las categorías mantienen su propia bitácora de creación y edición. Los usuarios solicitantes solo ven los equipos asignados a su cuenta. Los activos retirados o extraviados se conservan para mantener el historial.
 
 ## Desarrollo local
 
@@ -80,6 +80,8 @@ Desde **Empresas**, esa cuenta puede crear una empresa y enviar una invitación 
 ## Invitaciones
 
 Desde **Usuarios**, un administrador puede invitar personas únicamente a su propia empresa. La ruta de Vercel valida el token de Firebase, rol y `companyId`, crea la cuenta y envía la invitación mediante Resend. El correo incluye un enlace de Firebase para configurar la contraseña, el ID de empresa y el acceso al login; el enlace no se muestra en la interfaz del administrador.
+
+Los administradores también pueden eliminar el acceso de usuarios de su empresa. La baja es lógica: no elimina la cuenta de Firebase ni los datos asociados, y no permite eliminar la propia cuenta ni al último administrador activo. Si la persona vuelve a iniciar sesión, Cenit le informa de la baja y le permite reportarla desde **Reportar error**.
 
 ## Reportar errores
 

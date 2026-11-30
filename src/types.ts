@@ -12,6 +12,8 @@ export interface UserProfile {
   department: string;
   role: Role;
   active: boolean;
+  deletedAt?: Timestamp | null;
+  deletedBy?: string;
 }
 
 export interface CompanySummary {
@@ -68,6 +70,12 @@ export interface TicketRoutingRule {
 export type TicketRoutingMap = Record<string, Record<string, Record<string, TicketRoutingRule>>>;
 
 export type InventoryStatus = 'available' | 'assigned' | 'maintenance' | 'repair' | 'retired' | 'lost';
+export type InventorySpecificationType = 'text' | 'number' | 'date' | 'checkbox';
+
+export interface InventorySpecificationField {
+  name: string;
+  type: InventorySpecificationType;
+}
 
 export interface InventoryAsset {
   id: string;
@@ -88,6 +96,7 @@ export interface InventoryAsset {
   lastInspectionDate: string;
   notes: string;
   specifications: Record<string, string>;
+  specificationTypes?: Record<string, InventorySpecificationType>;
   createdByUid: string;
   createdByName: string;
   createdAt: Timestamp | null;
@@ -98,7 +107,7 @@ export interface InventoryCategory {
   id: string;
   name: string;
   description: string;
-  specificationFields: string[];
+  specificationFields: InventorySpecificationField[];
   active: boolean;
 }
 

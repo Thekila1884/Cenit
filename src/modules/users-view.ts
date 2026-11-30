@@ -1,10 +1,15 @@
 import { escapeHtml } from './escape-html';
 import type { Role, UserProfile } from '../types';
 
-export function renderUsersTable(users: UserProfile[], roleName: (role: Role) => string) {
+export function renderUsersTable(
+  users: UserProfile[],
+  roleName: (role: Role) => string,
+  currentUserId: string,
+  canDeleteUsers: boolean,
+) {
   if (!users.length) return '<div class="empty-state"><h2>Sin usuarios</h2><p>Invita al equipo para comenzar.</p></div>';
-  return `<div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Empresa</th><th>Departamento</th><th>Rol</th><th>Estado</th></tr></thead><tbody>${users.map((user) => `
-    <tr><td><strong>${escapeHtml(user.name)}</strong></td><td>${escapeHtml(user.email)}</td><td>${escapeHtml(user.companyId)}</td><td>${escapeHtml(user.department || '—')}</td><td>${roleName(user.role)}</td><td><span class="badge ${user.active ? 'status-resuelto' : 'priority-alta'}">${user.active ? 'Activo' : 'Inactivo'}</span></td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Correo</th><th>Empresa</th><th>Departamento</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>${users.map((user) => `
+    <tr><td><strong>${escapeHtml(user.name)}</strong></td><td>${escapeHtml(user.email)}</td><td>${escapeHtml(user.companyId)}</td><td>${escapeHtml(user.department || '—')}</td><td>${roleName(user.role)}</td><td><span class="badge ${user.active ? 'status-resuelto' : 'priority-alta'}">${user.active ? 'Activo' : user.deletedAt ? 'Eliminado' : 'Inactivo'}</span></td><td>${canDeleteUsers && user.active && user.uid !== currentUserId ? `<button class="button secondary compact-button user-delete-button" type="button" data-action="delete-user" data-id="${escapeHtml(user.uid)}" data-name="${escapeHtml(user.name)}">Eliminar</button>` : '—'}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 export function renderInviteDialog(companyName: string, companyId: string) {

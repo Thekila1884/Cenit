@@ -5,6 +5,8 @@ import { isSameOrigin, isValidEmail } from '../server/request-guards.js';
 import { isValidCompanyId } from '../server/tenant-auth.js';
 import { sendEmail } from '../server/resend.js';
 
+const PLATFORM_COMPANY_ID = '2391046346';
+
 function responseStatus(company) {
   if (company.status === 'deleted') return 'deleted';
   return company.active === true ? 'active' : 'paused';
@@ -37,8 +39,8 @@ async function requirePlatformAdmin(request, auth, db) {
     throw new HttpError(403, 'El perfil no está autorizado para gestionar empresas.');
   }
   const companyId = profileSnapshot.get('companyId');
-  if (!isValidCompanyId(companyId)) {
-    throw new HttpError(403, 'La cuenta no pertenece a una empresa autorizada.');
+  if (!isValidCompanyId(companyId) || companyId !== PLATFORM_COMPANY_ID) {
+    throw new HttpError(403, 'Solo la empresa autorizada puede gestionar el módulo de empresas.');
   }
   const companySnapshot = await db.doc(`companies/${companyId}`).get();
   if (!companySnapshot.exists || companySnapshot.get('active') !== true

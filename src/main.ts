@@ -43,8 +43,12 @@ import {
   renderInventoryPage,
   renderInventoryQrDialog,
   renderInventoryScannerDialog,
+  renderInventorySpecificationDefinitionRow,
+  inventorySpecificationFieldsFromForm,
   inventorySpecificationsFromForm,
+  normalizeInventorySpecificationFields,
   updateInventorySpecificationFields,
+  updateInventorySpecificationType,
 } from './modules/inventory-view';
 import {
   isTicketAttachment,
@@ -98,6 +102,8 @@ import {
 const root = document.querySelector<HTMLDivElement>('#app');
 if (!root) throw new Error('No se encontró el contenedor principal.');
 
+const PLATFORM_COMPANY_ID = '2391046346';
+
 function defaultTicketCategoryOptions(): TicketCategoryOption[] {
   return DEFAULT_TICKET_CATEGORIES.map((category) => ({
     ...category,
@@ -138,6 +144,8 @@ let inventoryScannerStop: (() => void) | null = null;
 let inventoryScannerGeneration = 0;
 let loginCompanyId = '';
 let pendingLoginMessage = '';
+let pendingLoginEmail = '';
+let pendingLoginCompanyId = '';
 let search = '';
 let statusFilter: TicketStatus | '' = '';
 let toastTimer = 0;
@@ -150,7 +158,9 @@ const today = () => {
 
 const isStaff = () => profile?.role === 'admin' || profile?.role === 'agent';
 const isAdmin = () => profile?.role === 'admin';
-const isPlatformAdmin = () => platformAdminAccess;
+const isPlatformAdmin = () => platformAdminAccess
+  && profile?.role === 'admin'
+  && profile.companyId === PLATFORM_COMPANY_ID;
 const isLate = (ticket: Ticket) => ticket.status !== 'resuelto' && ticket.dueDate < today();
 const showToast = (message: string) => {
   const toast = document.querySelector<HTMLDivElement>('#toast');
@@ -168,6 +178,8 @@ function errorText(error: unknown): string {
     'auth/too-many-requests': 'Demasiados intentos. Espera un momento e inténtalo de nuevo.',
     'auth/user-disabled': 'Esta cuenta está desactivada. Contacta al administrador.',
     'auth/network-request-failed': 'No se pudo conectar. Revisa tu conexión.',
+    'permission-denied': 'Firestore rechazó la operación. Verifica los permisos de la cuenta y las reglas desplegadas.',
+    'firestore/permission-denied': 'Firestore rechazó la operación. Verifica los permisos de la cuenta y las reglas desplegadas.',
     'functions/failed-precondition': 'La invitación no pudo completarse. Verifica la configuración de Firebase.',
     'functions/permission-denied': 'No tienes permiso para realizar esta acción.',
     'functions/unauthenticated': 'Tu sesión venció. Inicia sesión nuevamente.',
@@ -381,7 +393,14 @@ function startInventoryListeners() {
   }));
   const categoryCollection = collection(db, 'companies', profile.companyId, 'inventoryCategories');
   inventorySubscriptions.push(onSnapshot(categoryCollection, (snapshot) => {
-    inventoryCategories = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as InventoryCategory);
+    inventoryCategories = snapshot.docs.map((item) => {
+      const data = item.data();
+      return {
+        id: item.id,
+        ...data,
+        specificationFields: normalizeInventorySpecificationFields(data.specificationFields),
+      } as InventoryCategory;
+    });
     inventoryCategories.sort((a, b) => a.name.localeCompare(b.name, 'es'));
     if (activeView === 'inventory') updateInventoryPage();
   }, (error) => {
@@ -434,10 +453,11 @@ async function loadCompanies() {
   companiesLoadError = '';
 }
 
-function renderLogin(message = '', infoMessage = '') {
-  const companyId = inventoryCompanyIdFromHash(window.location.hash);
+function renderLogin(message = '', infoMessage = '', email = '', enteredCompanyId = '') {
+  const routeCompanyId = inventoryCompanyIdFromHash(window.location.hash);
+  const companyId = enteredCompanyId || routeCompanyId;
   const safeCompanyId = /^(\d{4}|\d{10})$/.test(companyId) ? companyId : '';
-  root!.innerHTML = renderLoginView(configurationError, message, safeCompanyId, infoMessage);
+  root!.innerHTML = renderLoginView(configurationError, message, safeCompanyId, infoMessage, email);
 }
 
 function renderPublicRoute() {
@@ -576,7 +596,7 @@ function renderApp() {
               settingsClassificationExpanded,
               settingsFlowExpanded,
             )
-            : activeView === 'users' ? renderUsersTable(users, roleName) : activeView === 'reports'
+            : activeView === 'users' ? renderUsersTable(users, roleName, currentUser?.uid ?? '', isAdmin()) : activeView === 'reports'
             ? renderSystemReports(tickets, users, ticketTeams) : activeView === 'error-reports'
             ? reportsLoadError
               ? `<div class="notice error" role="alert">${escapeHtml(reportsLoadError)}</div>`
@@ -758,8 +778,11 @@ async function openInventoryCategoryHistory(id: string) {
   }
 }
 
-async function openInventoryQr(id: string) {
-  const asset = inventoryAssets.find((item) => item.id === id);
+async function openInventoryQr(
+  id: string,
+  assetOverride?: Pick<InventoryAsset, 'id' | 'assetTag' | 'name'>,
+) {
+  const asset = assetOverride ?? inventoryAssets.find((item) => item.id === id);
   if (!asset) return showToast('No se pudo identificar el equipo.');
   const assetUrl = `${window.location.origin}${window.location.pathname}${routeHref('inventory')}?asset=${encodeURIComponent(asset.id)}&company=${encodeURIComponent(profile?.companyId ?? '')}`;
   try {
@@ -907,16 +930,20 @@ async function handleLogin(form: HTMLFormElement) {
   const email = String(data.get('email') ?? '').trim();
   const password = String(data.get('password') ?? '');
   if (!/^(\d{4}|\d{10})$/.test(companyId)) {
-    renderLogin('Ingresa el ID de empresa de 4 dígitos o el ID anterior de 10 dígitos.');
+    renderLogin('Ingresa el ID de empresa de 4 dígitos o el ID anterior de 10 dígitos.', '', email);
     return;
   }
   loginCompanyId = companyId;
+  pendingLoginEmail = email;
+  pendingLoginCompanyId = companyId;
   setBusy(true);
   try {
     await signInWithEmailAndPassword(auth, email, password);
   } catch (error) {
     loginCompanyId = '';
-    renderLogin(errorText(error));
+    pendingLoginEmail = '';
+    pendingLoginCompanyId = '';
+    renderLogin(errorText(error), '', email, companyId);
   } finally {
     setBusy(false);
   }
@@ -1204,8 +1231,9 @@ async function handleInventoryAssetSave(form: HTMLFormElement) {
     return;
   }
   let specifications: Record<string, string>;
+  let specificationTypes: NonNullable<InventoryAsset['specificationTypes']>;
   try {
-    specifications = inventorySpecificationsFromForm(form);
+    ({ specifications, specificationTypes } = inventorySpecificationsFromForm(form));
   } catch (error) {
     showToast(errorText(error));
     return;
@@ -1231,6 +1259,7 @@ async function handleInventoryAssetSave(form: HTMLFormElement) {
     lastInspectionDate: String(data.get('lastInspectionDate') ?? ''),
     notes: String(data.get('notes') ?? '').trim(),
     specifications,
+    specificationTypes,
     createdByUid: existing?.createdByUid ?? currentUser.uid,
     createdByName: existing?.createdByName ?? profile.name,
     createdAt: existing?.createdAt ?? serverTimestamp(),
@@ -1251,10 +1280,12 @@ async function handleInventoryAssetSave(form: HTMLFormElement) {
     { field: 'notas', before: existing.notes ? 'con notas' : 'sin notas', after: nextAsset.notes ? 'con notas' : 'sin notas' },
   ].filter((change) => change.before !== change.after) : [];
   const previousSpecifications = existing?.specifications ?? {};
-  const specificationChanges = existing
-    ? JSON.stringify(Object.entries(previousSpecifications).sort(([a], [b]) => a.localeCompare(b)))
+  const specificationChanges = Boolean(existing) && (
+    JSON.stringify(Object.entries(previousSpecifications).sort(([a], [b]) => a.localeCompare(b)))
       !== JSON.stringify(Object.entries(specifications).sort(([a], [b]) => a.localeCompare(b)))
-    : false;
+    || JSON.stringify(Object.entries(existing?.specificationTypes ?? {}).sort(([a], [b]) => a.localeCompare(b)))
+      !== JSON.stringify(Object.entries(specificationTypes).sort(([a], [b]) => a.localeCompare(b)))
+  );
   if (existing && !changes.length && !specificationChanges) {
     root!.querySelector<HTMLDialogElement>('#modal')?.close();
     return showToast('No hay cambios para guardar.');
@@ -1266,11 +1297,14 @@ async function handleInventoryAssetSave(form: HTMLFormElement) {
     const assetRef = existing
       ? doc(db, 'companies', profile.companyId, 'inventoryAssets', existing.id)
       : doc(assetCollection);
+    const assetTag = existing?.assetTag
+      ?? `IT-${crypto.randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()}`;
+    const generateQr = data.get('generateQr') === 'true';
     const historyRef = doc(collection(assetRef, 'history'));
     const batch = writeBatch(db);
     batch.set(assetRef, {
       ...nextAsset,
-      assetTag: existing?.assetTag ?? `IT-${assetRef.id.slice(0, 8).toUpperCase()}`,
+      assetTag,
     }, { merge: Boolean(existing) });
     batch.set(historyRef, {
       type: existing ? 'updated' : 'created',
@@ -1287,6 +1321,9 @@ async function handleInventoryAssetSave(form: HTMLFormElement) {
     await batch.commit();
     root!.querySelector<HTMLDialogElement>('#modal')?.close();
     showToast(existing ? 'Equipo actualizado y bitácora registrada.' : 'Equipo registrado en el inventario.');
+    if (generateQr) {
+      await openInventoryQr(assetRef.id, { id: assetRef.id, assetTag, name: nextAsset.name });
+    }
   } catch (error) {
     showToast(errorText(error));
   } finally {
@@ -1302,18 +1339,15 @@ async function handleInventoryDefinitionSave(form: HTMLFormElement) {
   const data = new FormData(form);
   const name = String(data.get('name') ?? '').trim();
   const description = String(data.get('description') ?? '').trim();
-  const specificationFields = kind === 'category'
-    ? String(data.get('specificationFields') ?? '').split(/\r?\n/).map((field) => field.trim()).filter(Boolean)
-    : [];
-  const normalizedSpecificationFields = specificationFields.map((field) => field.toLocaleLowerCase());
-  if (!name || name.length > 80 || description.length > 250) {
-    showToast('Revisa el nombre y la descripción.');
+  let specificationFields: InventoryCategory['specificationFields'] = [];
+  try {
+    if (kind === 'category') specificationFields = inventorySpecificationFieldsFromForm(form);
+  } catch (error) {
+    showToast(errorText(error));
     return;
   }
-  if (specificationFields.length > 20
-    || specificationFields.some((field) => field.length > 60)
-    || new Set(normalizedSpecificationFields).size !== normalizedSpecificationFields.length) {
-    showToast('Una categoría admite hasta 20 especificaciones con nombres únicos de 60 caracteres como máximo.');
+  if (!name || name.length > 80 || description.length > 250) {
+    showToast('Revisa el nombre y la descripción.');
     return;
   }
   const existing = kind === 'category'
@@ -1347,9 +1381,11 @@ async function handleInventoryDefinitionSave(form: HTMLFormElement) {
         : [];
       const specificationFieldsChanged = JSON.stringify(oldSpecificationFields)
         !== JSON.stringify(specificationFields);
+      const specificationNames = specificationFields
+        .map((field) => `${field.name} (${field.type})`);
       const historyDescription = existing
-        ? `Actualizó la categoría ${existing.name} a ${name}${specificationFieldsChanged ? `; especificaciones: ${specificationFields.join(', ') || 'ninguna'}` : ''}.`
-        : `Creó la categoría ${name}${specificationFields.length ? `; especificaciones: ${specificationFields.join(', ')}` : ''}.`;
+        ? `Actualizó la categoría ${existing.name} a ${name}${specificationFieldsChanged ? `; especificaciones: ${specificationNames.join(', ') || 'ninguna'}` : ''}.`
+        : `Creó la categoría ${name}${specificationFields.length ? `; especificaciones: ${specificationNames.join(', ')}` : ''}.`;
       batch.set(historyRef, {
         type: 'category',
         description: historyDescription.slice(0, 550),
@@ -1408,6 +1444,35 @@ async function handleInventoryLogSave(form: HTMLFormElement) {
     showToast(errorText(error));
   } finally {
     setBusy(false);
+  }
+}
+
+async function handleDeleteUser(button: HTMLButtonElement) {
+  if (!isAdmin() || !currentUser) return showToast('Solo un administrador puede eliminar usuarios.');
+  const uid = button.dataset.id;
+  const name = button.dataset.name?.trim();
+  if (!uid || !name) return showToast('No se pudo identificar al usuario seleccionado.');
+  if (!window.confirm(`¿Eliminar el acceso de ${name}? La cuenta se conservará para que pueda solicitar una revisión si cree que es un error.`)) {
+    return;
+  }
+
+  button.disabled = true;
+  try {
+    const idToken = await currentUser.getIdToken();
+    const result = await postVercelApi('/api/delete-user', { uid }, idToken);
+    if (result.deleted !== true) throw new Error('El servicio no confirmó la eliminación del acceso.');
+    try {
+      await loadUsers();
+      renderApp();
+      showToast(result.alreadyDeleted === true ? 'El acceso de este usuario ya estaba eliminado.' : 'Acceso del usuario eliminado.');
+    } catch (error) {
+      users = users.map((user) => user.uid === uid ? { ...user, active: false } : user);
+      renderApp();
+      showToast(`Acceso eliminado, pero no se pudo actualizar la lista: ${errorText(error)}`);
+    }
+  } catch (error) {
+    button.disabled = false;
+    showToast(errorText(error));
   }
 }
 
@@ -1712,6 +1777,14 @@ root.addEventListener('change', (event) => {
     }
     return;
   }
+  if (target instanceof HTMLSelectElement && target.matches('[data-inventory-spec-type]')) {
+    const row = target.closest<HTMLElement>('[data-inventory-spec-row]');
+    const form = target.closest<HTMLFormElement>('#inventory-asset-form');
+    if (row && form) {
+      updateInventorySpecificationType(row);
+      updateInventorySpecificationFields(form, inventoryCategories);
+    }
+  }
   if (!(target instanceof HTMLSelectElement)) return;
   if (target.id === 'status-filter') {
     statusFilter = target.value as TicketStatus | '';
@@ -1767,6 +1840,8 @@ root.addEventListener('click', async (event) => {
     }
   } else if (action === 'report-error') {
     renderErrorReport();
+  } else if (action === 'delete-user') {
+    await handleDeleteUser(button);
   } else if (action === 'contact-sales') {
     const plan = button.dataset.plan ?? '';
     if (isSalesPlanId(plan)) renderSalesContact(plan);
@@ -1821,6 +1896,15 @@ root.addEventListener('click', async (event) => {
       fields.insertAdjacentHTML('beforeend', renderInventoryCustomSpecificationRow());
       fields.querySelector<HTMLInputElement>('.inventory-spec-row:last-child [data-inventory-spec-name]')?.focus();
     }
+  } else if (action === 'inventory-add-category-spec') {
+    const form = button.closest<HTMLFormElement>('#inventory-definition-form');
+    const fields = form?.querySelector<HTMLElement>('[data-inventory-category-specifications]');
+    if (form && fields) {
+      fields.insertAdjacentHTML('beforeend', renderInventorySpecificationDefinitionRow());
+      fields.querySelector<HTMLInputElement>('.inventory-category-spec-row:last-child [data-category-spec-name]')?.focus();
+    }
+  } else if (action === 'inventory-remove-category-spec') {
+    button.closest('[data-inventory-category-spec-row]')?.remove();
   } else if (action === 'inventory-remove-spec') {
     const form = button.closest<HTMLFormElement>('#inventory-asset-form');
     button.closest('[data-inventory-spec-row]')?.remove();
@@ -1943,7 +2027,9 @@ onAuthStateChanged(auth, async (user) => {
     if (pendingLoginMessage) {
       const message = pendingLoginMessage;
       pendingLoginMessage = '';
-      renderLogin(message);
+      renderLogin(message, '', pendingLoginEmail, pendingLoginCompanyId);
+      pendingLoginEmail = '';
+      pendingLoginCompanyId = '';
     } else {
       renderPublicRoute();
     }
@@ -1966,7 +2052,11 @@ onAuthStateChanged(auth, async (user) => {
     await loadTickets();
     if (isStaff()) await loadUsers();
     await renderCurrentRoute();
+    pendingLoginEmail = '';
+    pendingLoginCompanyId = '';
   } catch (error) {
+    pendingLoginEmail = pendingLoginEmail || user.email || '';
+    pendingLoginCompanyId = pendingLoginCompanyId || loginCompanyId;
     loginCompanyId = '';
     pendingLoginMessage = errorText(error);
     await signOut(auth);

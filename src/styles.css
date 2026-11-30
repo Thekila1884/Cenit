@@ -256,10 +256,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .inventory-specifications-heading h3 { margin: 0 0 4px; font-size: 15px; }
 .inventory-specifications-heading .muted { font-size: 11px; }
 .inventory-spec-fields { display: grid; gap: 8px; }
-.inventory-spec-row { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1fr) auto; gap: 8px; }
-.inventory-spec-row input { min-width: 0; min-height: 38px; padding: 8px 10px; border: 1px solid #53647b; border-radius: 7px; color: var(--ink); background: #18222f; }
+.inventory-spec-row { display: grid; grid-template-columns: minmax(0, .9fr) minmax(100px, .55fr) minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.inventory-spec-row:not([data-inventory-spec-custom="true"]) { grid-template-columns: minmax(0, .9fr) minmax(100px, .55fr) minmax(0, 1fr); }
+.inventory-spec-row input, .inventory-spec-row select,
+.inventory-category-spec-row input, .inventory-category-spec-row select { width: 100%; min-width: 0; min-height: 38px; padding: 8px 10px; border: 1px solid #53647b; border-radius: 7px; color: var(--ink); background: #18222f; }
 .inventory-spec-row input:read-only { color: #b6c4d7; background: #222f40; }
+.inventory-spec-row input[type="checkbox"], .inventory-qr-option input[type="checkbox"] { width: 18px; min-height: 18px; justify-self: start; accent-color: var(--blue); }
 .inventory-spec-row .button { min-width: 36px; min-height: 36px; padding: 0; font-size: 17px; }
+.inventory-category-specifications { display: grid; gap: 10px; }
+.inventory-category-specifications h3 { margin: 0 0 4px; font-size: 15px; }
+.inventory-category-spec-fields { display: grid; gap: 8px; }
+.inventory-category-spec-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, .55fr) 36px; align-items: center; gap: 8px; }
+.inventory-category-spec-row .button { min-width: 36px; min-height: 36px; padding: 0; font-size: 17px; }
+.inventory-qr-option { display: flex !important; align-items: center; gap: 10px !important; color: var(--ink) !important; }
+.inventory-qr-option input { flex: none; }
 .inventory-notes { margin: 0; padding: 12px; border-radius: 8px; color: #d1dbea; background: #1b2634; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .inventory-log-form { display: grid; gap: 10px; padding: 15px; border: 1px solid var(--line); border-radius: 9px; background: #1b2634; }
 .inventory-log-form h3, .inventory-history h3 { margin: 0; font-size: 15px; }
@@ -593,8 +603,17 @@ tbody tr:last-child td { border-bottom: 0; }
   .inventory-detail-specs > div { grid-template-columns: 1fr; }
   .inventory-specifications-heading { align-items: start; flex-direction: column; }
   .inventory-specifications-heading .button { width: 100%; }
-  .inventory-spec-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px; gap: 5px; }
-  .inventory-spec-row input { padding: 7px; font-size: 11px; }
+  .inventory-spec-row, .inventory-spec-row:not([data-inventory-spec-custom="true"]) { grid-template-columns: minmax(0, 1fr) minmax(90px, .7fr); gap: 6px; }
+  .inventory-spec-row input, .inventory-spec-row select { min-height: 36px; padding: 7px; font-size: 11px; }
+  .inventory-spec-row input[data-inventory-spec-value]:not([type="checkbox"]) { grid-column: 1 / -1; }
+  .inventory-spec-row[data-inventory-spec-custom="true"] .button { grid-column: 2; grid-row: 1; justify-self: end; }
+  .inventory-spec-row[data-inventory-spec-custom="true"] { grid-template-columns: minmax(0, 1fr) 36px; }
+  .inventory-spec-row[data-inventory-spec-custom="true"] [data-inventory-spec-type] { grid-column: 1 / -1; }
+  .inventory-spec-row[data-inventory-spec-custom="true"] [data-inventory-spec-value]:not([type="checkbox"]) { grid-column: 1 / -1; }
+  .inventory-category-spec-row { grid-template-columns: minmax(0, 1fr) 36px; gap: 6px; }
+  .inventory-category-spec-row select { grid-column: 1; }
+  .inventory-category-spec-row input { grid-column: 1; }
+  .inventory-category-spec-row .button { grid-column: 2; grid-row: 1 / span 2; }
   .inventory-scanner-dialog { padding: 18px; }
 }
 @media (prefers-reduced-motion: reduce) {

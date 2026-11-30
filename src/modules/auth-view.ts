@@ -1,6 +1,12 @@
 import { escapeHtml } from './escape-html';
 
-export function renderLoginView(configurationError: string, message: string, companyId = '', infoMessage = '') {
+export function renderLoginView(
+  configurationError: string,
+  message: string,
+  companyId = '',
+  infoMessage = '',
+  email = '',
+) {
   return `
     <main class="auth-page">
       <section class="auth-card">
@@ -13,7 +19,7 @@ export function renderLoginView(configurationError: string, message: string, com
         ${message ? `<div class="notice error" role="alert">${escapeHtml(message)}</div>` : ''}
         <form id="login-form" class="form-stack">
           <label>ID de empresa<input name="companyId" inputmode="numeric" pattern="([0-9]{4}|[0-9]{10})" maxlength="10" autocomplete="off" value="${escapeHtml(companyId)}" required></label>
-          <label>Correo electrónico<input name="email" type="email" autocomplete="username" required maxlength="254"></label>
+          <label>Correo electrónico<input name="email" type="email" autocomplete="username" required maxlength="254" value="${escapeHtml(email)}"></label>
           <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
           <button class="button primary wide" type="submit" ${configurationError ? 'disabled' : ''}>Iniciar sesión</button>
         </form>

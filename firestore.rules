@@ -61,7 +61,8 @@ service cloud.firestore {
           'assetTag', 'name', 'categoryId', 'categoryName', 'manufacturer', 'model',
           'serialNumber', 'status', 'assignedToUid', 'assignedToName', 'locationId',
           'locationName', 'purchaseDate', 'lastMaintenanceDate', 'lastInspectionDate',
-          'notes', 'specifications', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+          'notes', 'specifications', 'specificationTypes', 'createdByUid', 'createdByName',
+          'createdAt', 'updatedAt'
         ])
         && request.resource.data.keys().hasAll([
           'assetTag', 'name', 'categoryId', 'categoryName', 'status', 'assignedToUid',
@@ -104,6 +105,9 @@ service cloud.firestore {
         && request.resource.data.notes.size() <= 1000
         && request.resource.data.specifications is map
         && request.resource.data.specifications.keys().size() <= 30
+        && (!('specificationTypes' in request.resource.data)
+          || (request.resource.data.specificationTypes is map
+            && request.resource.data.specificationTypes.keys().size() <= 30))
         && request.resource.data.createdByUid is string
         && request.resource.data.createdByName is string
         && request.resource.data.createdAt is timestamp
@@ -337,7 +341,7 @@ service cloud.firestore {
           'name', 'categoryId', 'categoryName', 'manufacturer', 'model', 'serialNumber',
           'status', 'assignedToUid', 'assignedToName', 'locationId', 'locationName',
           'purchaseDate', 'lastMaintenanceDate', 'lastInspectionDate', 'notes',
-          'specifications', 'updatedAt'
+          'specifications', 'specificationTypes', 'updatedAt'
         ])
         && validInventoryAsset(companyId);
       allow delete: if false;
