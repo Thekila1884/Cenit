@@ -40,6 +40,96 @@ service cloud.firestore {
       return staff() && tenantMember(companyId);
     }
 
+    function validInventoryAssignee(companyId) {
+      let assigneeId = request.resource.data.assignedToUid;
+      return assigneeId == null
+        ? request.resource.data.assignedToName == null
+        : assigneeId is string
+          && exists(/databases/$(database)/documents/users/$(assigneeId))
+          && get(/databases/$(database)/documents/users/$(assigneeId)).data.active == true
+          && get(/databases/$(database)/documents/users/$(assigneeId)).data.companyId == companyId
+          && request.resource.data.assignedToName
+            == get(/databases/$(database)/documents/users/$(assigneeId)).data.name;
+    }
+
+    function validInventoryAsset(companyId) {
+      let categoryPath = /databases/$(database)/documents/companies/$(companyId)
+        /inventoryCategories/$(request.resource.data.categoryId);
+      let locationPath = /databases/$(database)/documents/companies/$(companyId)
+        /inventoryLocations/$(request.resource.data.locationId);
+      return request.resource.data.keys().hasOnly([
+          'assetTag', 'name', 'categoryId', 'categoryName', 'manufacturer', 'model',
+          'serialNumber', 'status', 'assignedToUid', 'assignedToName', 'locationId',
+          'locationName', 'purchaseDate', 'lastMaintenanceDate', 'lastInspectionDate',
+          'notes', 'specifications', 'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'assetTag', 'name', 'categoryId', 'categoryName', 'status', 'assignedToUid',
+          'assignedToName', 'locationId', 'locationName', 'notes', 'createdByUid',
+          'createdByName', 'specifications', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.assetTag is string
+        && request.resource.data.assetTag.matches('^IT-[A-F0-9]{8}$')
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.categoryId is string
+        && exists(categoryPath)
+        && get(categoryPath).data.active == true
+        && request.resource.data.categoryName is string
+        && request.resource.data.categoryName.size() <= 80
+        && request.resource.data.locationId is string
+        && exists(locationPath)
+        && get(locationPath).data.active == true
+        && request.resource.data.locationName is string
+        && request.resource.data.locationName.size() <= 80
+        && request.resource.data.status in [
+          'available', 'assigned', 'maintenance', 'repair', 'retired', 'lost'
+        ]
+        && validInventoryAssignee(companyId)
+        && (request.resource.data.status != 'available'
+          || request.resource.data.assignedToUid == null)
+        && (request.resource.data.status != 'assigned'
+          || request.resource.data.assignedToUid != null)
+        && request.resource.data.manufacturer is string
+        && request.resource.data.manufacturer.size() <= 80
+        && request.resource.data.model is string
+        && request.resource.data.model.size() <= 80
+        && request.resource.data.serialNumber is string
+        && request.resource.data.serialNumber.size() <= 100
+        && request.resource.data.purchaseDate is string
+        && request.resource.data.lastMaintenanceDate is string
+        && request.resource.data.lastInspectionDate is string
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 1000
+        && request.resource.data.specifications is map
+        && request.resource.data.specifications.keys().size() <= 30
+        && request.resource.data.createdByUid is string
+        && request.resource.data.createdByName is string
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt <= request.time
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function validInventoryHistory() {
+      return request.resource.data.keys().hasOnly([
+          'type', 'description', 'actorUid', 'actorName', 'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'type', 'description', 'actorUid', 'actorName', 'createdAt'
+        ])
+        && request.resource.data.type in [
+          'created', 'updated', 'maintenance', 'inspection', 'category'
+        ]
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.description.size() <= 600
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.actorName
+          == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
+        && request.resource.data.createdAt == request.time;
+    }
+
     function defaultTicketCategories() {
       return {
         'Periféricos': {
@@ -232,6 +322,80 @@ service cloud.firestore {
     match /companies/{companyId} {
       allow get: if tenantMember(companyId);
       allow list, create, update, delete: if false;
+    }
+
+    match /companies/{companyId}/inventoryAssets/{assetId} {
+      allow get, list: if tenantMember(companyId)
+        && (staff() || resource.data.assignedToUid == request.auth.uid);
+      allow create: if tenantStaff(companyId)
+        && validInventoryAsset(companyId)
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.createdByName
+          == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name;
+      allow update: if tenantStaff(companyId)
+        && resource.data.diff(request.resource.data).affectedKeys().hasOnly([
+          'name', 'categoryId', 'categoryName', 'manufacturer', 'model', 'serialNumber',
+          'status', 'assignedToUid', 'assignedToName', 'locationId', 'locationName',
+          'purchaseDate', 'lastMaintenanceDate', 'lastInspectionDate', 'notes',
+          'specifications', 'updatedAt'
+        ])
+        && validInventoryAsset(companyId);
+      allow delete: if false;
+
+      match /history/{entryId} {
+        function canReadInventoryHistory() {
+          let assetPath = /databases/$(database)/documents/companies/$(companyId)
+            /inventoryAssets/$(assetId);
+          return tenantMember(companyId)
+            && (staff() || get(assetPath).data.assignedToUid == request.auth.uid);
+        }
+
+        allow get, list: if canReadInventoryHistory();
+        allow create: if tenantStaff(companyId) && validInventoryHistory();
+        allow update, delete: if false;
+      }
+    }
+
+    match /companies/{companyId}/inventoryCategories/{categoryId} {
+      allow get, list: if tenantMember(companyId);
+      allow create, update: if tenantStaff(companyId)
+        && request.resource.data.keys().hasOnly([
+          'name', 'description', 'specificationFields', 'active', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 250
+        && request.resource.data.specificationFields is list
+        && request.resource.data.specificationFields.size() <= 20
+        && request.resource.data.active is bool
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+
+      match /history/{entryId} {
+        allow get, list: if tenantStaff(companyId);
+        allow create: if tenantStaff(companyId) && validInventoryHistory();
+        allow update, delete: if false;
+      }
+    }
+
+    match /companies/{companyId}/inventoryLocations/{locationId} {
+      allow get, list: if tenantMember(companyId);
+      allow create, update: if tenantStaff(companyId)
+        && request.resource.data.keys().hasOnly([
+          'name', 'description', 'active', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.description is string
+        && request.resource.data.description.size() <= 250
+        && request.resource.data.active is bool
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
     }
 
     match /companySettings/{companyId} {

@@ -15,11 +15,15 @@ Base de la aplicación multiusuario de Cenit. La maqueta anterior se conserva en
 
 Los roles son `user` (solicitante), `agent` y `admin`. No hay registro público. La empresa se asigna al perfil y a los custom claims; el ID escrito en el login debe coincidir con esa asignación.
 
-La navegación usa rutas con enlaces directos: `#/tickets/mine`, `#/tickets/all`, `#/admin/users`, `#/admin/reports`, `#/admin/error-reports`, `#/platform/companies` y `#/admin/settings`. La ruta de empresas solo se muestra a una cuenta con el claim de plataforma y sus operaciones también se autorizan en el servidor.
+La navegación usa rutas con enlaces directos: `#/tickets/mine`, `#/tickets/all`, `#/admin/users`, `#/admin/reports`, `#/admin/error-reports`, `#/platform/companies`, `#/admin/settings` y `#/inventory`. La ruta de empresas solo se muestra a una cuenta con el claim de plataforma y sus operaciones también se autorizan en el servidor.
 
 ## Configuración de tickets
 
 Los administradores pueden configurar desde **Configuración** las categorías, tipos y fallas disponibles en el formulario de tickets. También pueden crear equipos con varios agentes y definir responsables —personas, equipos o ambos— para cada combinación de categoría, tipo y falla. Las reglas asignan automáticamente los tickets nuevos; el personal de soporte puede ajustar después varios responsables desde el detalle del ticket. Las opciones se guardan por empresa en `companySettings/{companyId}`; por ejemplo, `Periféricos → Mouse → Dañado / Sin batería / No funciona`. Los demás usuarios de la misma empresa pueden seleccionar esas opciones al crear tickets. El campo visible **Asunto** conserva el nombre interno `title` para no afectar los tickets existentes.
+
+## Inventario de TI
+
+El inventario se actualiza en tiempo real por empresa. Administradores y agentes pueden registrar equipos, clasificarlos, ubicarlos, asignar responsables, actualizar su estado y guardar mantenimientos o revisiones. Cada activo tiene un QR que abre su ficha interna después de iniciar sesión; el botón **Escanear QR** permite localizarlo con la cámara. Las categorías pueden definir hasta 20 especificaciones sugeridas y cada equipo puede guardar hasta 30 valores personalizados. La ficha conserva una bitácora inmutable de cambios y actividades; las categorías mantienen su propia bitácora de creación y edición. Los usuarios solicitantes solo ven los equipos asignados a su cuenta. Los activos retirados o extraviados se conservan para mantener el historial.
 
 ## Desarrollo local
 
@@ -117,6 +121,8 @@ En Vercel, configura las variables de Resend y Firebase Admin indicadas arriba y
 - `tickets/{ticketId}`: solicitud y estado operativo, siempre asociada a un `companyId`.
 - `companySettings/{companyId}`: categorías, equipos, reglas de asignación y usuarios de soporte de la empresa; lectura para miembros activos y escritura exclusiva de administradores del mismo tenant.
 - `tickets/{ticketId}`: `assignedToIds` conserva las asignaciones directas múltiples y `assignedTeamIds` los equipos asignados; `assignedTo` mantiene compatibilidad con el responsable principal.
+- `companies/{companyId}/inventoryAssets/{assetId}`: activos por empresa y bitácora inmutable en `history`; lectura de todo el inventario para soporte y solo de los activos asignados para usuarios.
+- `companies/{companyId}/inventoryCategories/{categoryId}` y `inventoryLocations/{locationId}`: clasificaciones y ubicaciones del inventario. Los cambios de categorías quedan registrados en su subcolección `history`.
 - `tickets/{ticketId}/comments/{commentId}`: actividad escrita como comentarios inmutables.
 - `ticket-attachments/{companyId}/{ticketId}/{uid}/{fileId}`: objetos privados en Supabase Storage vinculados a mensajes; la API de Vercel comprueba el tenant, el ticket y el mensaje antes de emitir enlaces temporales.
 - `errorReports/{reportId}`: reportes enviados al soporte, con lectura y revisión limitadas a administradores de la empresa asociada.

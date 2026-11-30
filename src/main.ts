@@ -6,12 +6,15 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
+  writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, configurationError, db } from './firebase';
 import { supabaseStorage, supabaseStorageBucket } from './supabase';
@@ -20,10 +23,29 @@ import { escapeHtml } from './modules/escape-html';
 import { renderHomeView } from './modules/home-view';
 import { renderCompanies } from './modules/companies-view';
 import { buildReportsCsv, renderErrorReportDialog, renderErrorReports, renderSystemReports } from './modules/reports-view';
-import { routeFromHash, routeHref, type AuthenticatedRoute } from './modules/router';
+import {
+  inventoryAssetIdFromHash,
+  inventoryCompanyIdFromHash,
+  routeFromHash,
+  routeHref,
+  type AuthenticatedRoute,
+} from './modules/router';
 import { isSalesPlanId, renderSalesContactDialog, type SalesPlanId } from './modules/sales-view';
 import { renderTeamEditor, renderTicketSettings } from './modules/settings-view';
 import { renderNewTicketDialog, renderTicketDetailDialog, renderTicketRows } from './modules/ticket-view';
+import {
+  INVENTORY_STATUS_LABELS,
+  renderInventoryAssetForm,
+  renderInventoryCategoryHistoryDialog,
+  renderInventoryCustomSpecificationRow,
+  renderInventoryDefinitionForm,
+  renderInventoryDetailDialog,
+  renderInventoryPage,
+  renderInventoryQrDialog,
+  renderInventoryScannerDialog,
+  inventorySpecificationsFromForm,
+  updateInventorySpecificationFields,
+} from './modules/inventory-view';
 import {
   isTicketAttachment,
   ticketAttachmentPath,
@@ -54,6 +76,11 @@ import {
 } from './modules/users-view';
 import {
   DEFAULT_TICKET_CATEGORIES,
+  type InventoryAsset,
+  type InventoryCategory,
+  type InventoryHistoryEntry,
+  type InventoryLocation,
+  type InventoryStatus,
   STATUS_LABELS,
   type Priority,
   type Role,
@@ -94,6 +121,19 @@ let ticketTeams: TicketTeam[] = [];
 let ticketRouting: TicketRoutingMap = {};
 let ticketSettingsError = '';
 let expandedTicketCategoryIndex = -1;
+let inventoryAssets: InventoryAsset[] = [];
+let inventoryCategories: InventoryCategory[] = [];
+let inventoryLocations: InventoryLocation[] = [];
+let inventoryLoadError = '';
+let inventoryLoading = false;
+let inventorySearch = '';
+let inventoryStatusFilter: InventoryStatus | '' = '';
+let inventoryCategoryFilter = '';
+let pendingInventoryAssetId = '';
+let inventorySubscriptions: Unsubscribe[] = [];
+let inventorySubscriptionCompanyId = '';
+let inventoryScannerStop: (() => void) | null = null;
+let inventoryScannerGeneration = 0;
 let loginCompanyId = '';
 let pendingLoginMessage = '';
 let search = '';
@@ -301,6 +341,62 @@ async function loadUsers() {
   users = result.docs.map((snapshot) => snapshot.data() as UserProfile);
 }
 
+function stopInventoryListeners() {
+  inventorySubscriptions.forEach((unsubscribe) => unsubscribe());
+  inventorySubscriptions = [];
+  inventorySubscriptionCompanyId = '';
+}
+
+function startInventoryListeners() {
+  if (!profile || !currentUser || inventorySubscriptionCompanyId === profile.companyId) return;
+  stopInventoryListeners();
+  inventorySubscriptionCompanyId = profile.companyId;
+  inventoryLoading = true;
+  inventoryLoadError = '';
+  const assetCollection = collection(db, 'companies', profile.companyId, 'inventoryAssets');
+  const assetQuery = isStaff()
+    ? assetCollection
+    : query(assetCollection, where('assignedToUid', '==', currentUser.uid));
+  inventorySubscriptions.push(onSnapshot(assetQuery, (snapshot) => {
+    inventoryAssets = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as InventoryAsset);
+    inventoryAssets.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
+    inventoryLoading = false;
+    inventoryLoadError = '';
+    if (activeView === 'inventory') {
+      updateInventoryPage();
+      if (pendingInventoryAssetId) {
+        const target = inventoryAssets.find((asset) => asset.id === pendingInventoryAssetId);
+        const requestedId = pendingInventoryAssetId;
+        pendingInventoryAssetId = '';
+        if (target) void openInventoryAsset(requestedId);
+        else showToast('No tienes acceso a ese equipo o ya no existe.');
+      }
+    }
+  }, (error) => {
+    inventoryLoadError = errorText(error);
+    inventoryLoading = false;
+    if (activeView === 'inventory') updateInventoryPage();
+  }));
+  const categoryCollection = collection(db, 'companies', profile.companyId, 'inventoryCategories');
+  inventorySubscriptions.push(onSnapshot(categoryCollection, (snapshot) => {
+    inventoryCategories = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as InventoryCategory);
+    inventoryCategories.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    if (activeView === 'inventory') updateInventoryPage();
+  }, (error) => {
+    inventoryLoadError = errorText(error);
+    if (activeView === 'inventory') updateInventoryPage();
+  }));
+  const locationCollection = collection(db, 'companies', profile.companyId, 'inventoryLocations');
+  inventorySubscriptions.push(onSnapshot(locationCollection, (snapshot) => {
+    inventoryLocations = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as InventoryLocation);
+    inventoryLocations.sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    if (activeView === 'inventory') updateInventoryPage();
+  }, (error) => {
+    inventoryLoadError = errorText(error);
+    if (activeView === 'inventory') updateInventoryPage();
+  }));
+}
+
 async function loadReports() {
   if (!isAdmin() || !profile) return;
   const result = await getDocs(query(
@@ -336,8 +432,10 @@ async function loadCompanies() {
   companiesLoadError = '';
 }
 
-function renderLogin(message = '') {
-  root!.innerHTML = renderLoginView(configurationError, message);
+function renderLogin(message = '', infoMessage = '') {
+  const companyId = inventoryCompanyIdFromHash(window.location.hash);
+  const safeCompanyId = /^(\d{4}|\d{10})$/.test(companyId) ? companyId : '';
+  root!.innerHTML = renderLoginView(configurationError, message, safeCompanyId, infoMessage);
 }
 
 function renderPublicRoute() {
@@ -351,8 +449,11 @@ function renderPublicRoute() {
     return;
   }
 
-  if (routeFromHash(hash) === 'login') renderLogin();
-  else root!.innerHTML = renderHomeView();
+  const route = routeFromHash(hash);
+  if (route === 'login') renderLogin();
+  else if (route === 'inventory') {
+    renderLogin('', 'Inicia sesión con tu ID de empresa para abrir el equipo del código QR.');
+  } else root!.innerHTML = renderHomeView();
 }
 
 function roleName(role: Role) {
@@ -398,6 +499,8 @@ function renderApp() {
       ? 'Gestión de empresas'
     : activeView === 'settings'
     ? 'Configuración'
+    : activeView === 'inventory'
+      ? 'Inventario'
     : activeView === 'users'
       ? 'Usuarios'
       : activeView === 'tickets'
@@ -412,6 +515,8 @@ function renderApp() {
       ? 'Crea empresas y administra su suscripción y acceso.'
     : activeView === 'settings'
       ? 'Administra categorías, equipos y asignación automática de tickets en tu empresa.'
+    : activeView === 'inventory'
+      ? 'Consulta equipos, responsables, ubicaciones y mantenimiento.'
     : activeView === 'users'
       ? 'Invita personas y revisa sus roles dentro de tu empresa.'
       : activeView === 'tickets'
@@ -431,6 +536,7 @@ function renderApp() {
           ${isAdmin() ? `<a class="nav-item ${activeView === 'error-reports' ? 'selected' : ''}" href="${routeHref('error-reports')}"><span>⚠</span>Reporte de errores</a>` : ''}
           ${isPlatformAdmin() ? `<a class="nav-item ${activeView === 'companies' ? 'selected' : ''}" href="${routeHref('companies')}"><span>▦</span>Empresas</a>` : ''}
           ${isAdmin() ? `<a class="nav-item ${activeView === 'settings' ? 'selected' : ''}" href="${routeHref('settings')}"><span>⚙</span>Configuración</a>` : ''}
+          <a class="nav-item ${activeView === 'inventory' ? 'selected' : ''}" href="${routeHref('inventory')}"><span>▤</span>Inventario</a>
         </nav>
         <div class="sidebar-bottom">
           <div class="user-summary"><span class="avatar">${escapeHtml(profile.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase())}</span><span class="user-meta"><strong>${escapeHtml(profile.name)}</strong><small>${roleName(profile.role)}</small></span></div>
@@ -440,12 +546,24 @@ function renderApp() {
       <main class="workspace">
         <header class="topbar"><span class="breadcrumbs">Cenit <span>/</span> ${pageTitle}</span><div class="topbar-actions"><button class="button secondary" type="button" data-action="report-error">Reportar error</button><span class="online"><i></i> Conectado</span></div></header>
         <section class="page-content">
-          ${activeView === 'reports' || activeView === 'companies' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
+          ${activeView === 'reports' || activeView === 'companies' || activeView === 'inventory' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
             ${activeView === 'users' ? '<button class="button primary" data-action="invite"><span>＋</span> Invitar usuario</button>' : activeView === 'settings' || activeView === 'error-reports' ? '' : '<button class="button primary" data-action="new-ticket"><span>＋</span> Nueva solicitud</button>'}
           </div>`}
           ${activeView === 'users' ? `<p class="notice">Empresa: <strong>${escapeHtml(companyName)}</strong> · Código ${escapeHtml(profile.companyId)}</p>` : ''}
           ${ticketSettingsError && activeView !== 'settings' ? `<div class="notice error" role="alert">No se pudo cargar la configuración de tickets: ${escapeHtml(ticketSettingsError)}</div>` : ''}
           ${activeView === 'companies' ? renderCompanies(companies, companiesLoadError)
+            : activeView === 'inventory' ? renderInventoryPage(
+              inventoryAssets,
+              inventoryCategories,
+              inventoryLocations,
+              currentUser?.uid ?? '',
+              isStaff(),
+              inventoryLoadError,
+              inventoryLoading,
+              inventorySearch,
+              inventoryStatusFilter,
+              inventoryCategoryFilter,
+            )
             : activeView === 'settings' ? renderTicketSettings(
               ticketCategories,
               ticketTeams,
@@ -489,6 +607,14 @@ async function renderCurrentRoute() {
     nextRoute = 'mine';
   }
   activeView = nextRoute;
+  if (activeView === 'inventory') {
+    pendingInventoryAssetId = inventoryAssetIdFromHash(window.location.hash);
+    startInventoryListeners();
+  } else {
+    stopInventoryScanner();
+    pendingInventoryAssetId = '';
+    stopInventoryListeners();
+  }
   reportsLoadError = '';
   companiesLoadError = '';
   if (activeView === 'error-reports') {
@@ -506,9 +632,19 @@ async function renderCurrentRoute() {
     }
   }
   renderApp();
+  if (activeView === 'inventory' && pendingInventoryAssetId) {
+    const asset = inventoryAssets.find((item) => item.id === pendingInventoryAssetId);
+    if (asset) {
+      const assetId = pendingInventoryAssetId;
+      pendingInventoryAssetId = '';
+      void openInventoryAsset(assetId);
+    }
+  }
   if (reportsLoadError) showToast(`No se pudieron cargar los reportes. ${reportsLoadError}`);
 
-  const expectedHash = routeHref(nextRoute);
+  const expectedHash = nextRoute === 'inventory' && inventoryAssetIdFromHash(window.location.hash)
+    ? window.location.hash
+    : routeHref(nextRoute);
   if (window.location.hash !== expectedHash) window.location.hash = expectedHash;
 }
 
@@ -553,6 +689,160 @@ async function renderTicketDetail(id: string) {
   }, Boolean(supabaseStorage && supabaseStorageBucket));
   const messages = dialog.querySelector<HTMLElement>('.ticket-chat-messages');
   if (messages) messages.scrollTop = messages.scrollHeight;
+}
+
+function updateInventoryPage() {
+  const content = root!.querySelector<HTMLElement>('.page-content');
+  if (!content || activeView !== 'inventory') return;
+  content.innerHTML = renderInventoryPage(
+    inventoryAssets,
+    inventoryCategories,
+    inventoryLocations,
+    currentUser?.uid ?? '',
+    isStaff(),
+    inventoryLoadError,
+    inventoryLoading,
+    inventorySearch,
+    inventoryStatusFilter,
+    inventoryCategoryFilter,
+  );
+}
+
+function showInventoryModal(content: string) {
+  const dialog = root!.querySelector<HTMLDialogElement>('#modal');
+  if (!dialog) return;
+  dialog.classList.remove('ticket-detail-modal');
+  dialog.onclose = null;
+  dialog.innerHTML = content;
+  if (!dialog.open) dialog.showModal();
+}
+
+async function openInventoryAsset(id: string) {
+  const storedAsset = inventoryAssets.find((item) => item.id === id);
+  if (!storedAsset || !profile) return showToast('No tienes acceso a ese equipo o ya no existe.');
+  const asset = {
+    ...storedAsset,
+    categoryName: inventoryCategories.find((category) => category.id === storedAsset.categoryId)?.name
+      ?? storedAsset.categoryName,
+    locationName: inventoryLocations.find((location) => location.id === storedAsset.locationId)?.name
+      ?? storedAsset.locationName,
+  };
+  try {
+    const historySnapshot = await getDocs(query(
+      collection(db, 'companies', profile.companyId, 'inventoryAssets', id, 'history'),
+      orderBy('createdAt', 'desc'),
+    ));
+    const history = historySnapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as InventoryHistoryEntry);
+    showInventoryModal(renderInventoryDetailDialog(asset, history, isStaff()));
+  } catch (error) {
+    showToast(`No se pudo cargar la bitácora. ${errorText(error)}`);
+  }
+}
+
+async function openInventoryCategoryHistory(id: string) {
+  const category = inventoryCategories.find((item) => item.id === id);
+  if (!category || !profile) return showToast('No se pudo identificar la categoría.');
+  try {
+    const historySnapshot = await getDocs(query(
+      collection(db, 'companies', profile.companyId, 'inventoryCategories', id, 'history'),
+      orderBy('createdAt', 'desc'),
+    ));
+    const history = historySnapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as InventoryHistoryEntry);
+    showInventoryModal(renderInventoryCategoryHistoryDialog(category, history));
+  } catch (error) {
+    showToast(`No se pudo cargar la bitácora de categoría. ${errorText(error)}`);
+  }
+}
+
+async function openInventoryQr(id: string) {
+  const asset = inventoryAssets.find((item) => item.id === id);
+  if (!asset) return showToast('No se pudo identificar el equipo.');
+  const assetUrl = `${window.location.origin}${window.location.pathname}${routeHref('inventory')}?asset=${encodeURIComponent(asset.id)}&company=${encodeURIComponent(profile?.companyId ?? '')}`;
+  try {
+    const { default: QRCode } = await import('qrcode');
+    const qrDataUrl = await QRCode.toDataURL(assetUrl, {
+      errorCorrectionLevel: 'M',
+      margin: 2,
+      width: 280,
+    });
+    showInventoryModal(renderInventoryQrDialog(asset, qrDataUrl, assetUrl));
+  } catch (error) {
+    showToast(`No se pudo generar el código QR. ${errorText(error)}`);
+  }
+}
+
+function stopInventoryScanner() {
+  inventoryScannerGeneration += 1;
+  inventoryScannerStop?.();
+  inventoryScannerStop = null;
+}
+
+function handleInventoryScanResult(value: string) {
+  const assetTag = value.trim().toUpperCase();
+  if (/^IT-[A-F0-9]{8}$/.test(assetTag)) {
+    const asset = inventoryAssets.find((item) => item.assetTag === assetTag);
+    if (!asset) return showToast('No tienes acceso a ese equipo o ya no existe.');
+    stopInventoryScanner();
+    void openInventoryAsset(asset.id);
+    return;
+  }
+
+  try {
+    const url = new URL(value);
+    if (url.origin !== window.location.origin || routeFromHash(url.hash) !== 'inventory') {
+      throw new Error('El QR no pertenece al inventario de esta empresa.');
+    }
+    const companyId = inventoryCompanyIdFromHash(url.hash);
+    if (companyId && companyId !== profile?.companyId) {
+      throw new Error('Este QR pertenece a otra empresa.');
+    }
+    const assetId = inventoryAssetIdFromHash(url.hash);
+    if (!assetId) throw new Error('El QR no contiene un equipo válido.');
+    const asset = inventoryAssets.find((item) => item.id === assetId);
+    if (!asset) throw new Error('No tienes acceso a ese equipo o ya no existe.');
+    stopInventoryScanner();
+    const destination = `${routeHref('inventory')}?asset=${encodeURIComponent(assetId)}&company=${encodeURIComponent(profile?.companyId ?? '')}`;
+    if (window.location.hash === destination) void openInventoryAsset(assetId);
+    else window.location.hash = destination;
+  } catch (error) {
+    showToast(errorText(error));
+  }
+}
+
+async function openInventoryScanner() {
+  stopInventoryScanner();
+  const generation = inventoryScannerGeneration;
+  showInventoryModal(renderInventoryScannerDialog());
+  const dialog = root!.querySelector<HTMLDialogElement>('#modal');
+  const video = dialog?.querySelector<HTMLVideoElement>('#inventory-scanner-video');
+  const status = dialog?.querySelector<HTMLElement>('.inventory-scanner-status');
+  if (!dialog || !video || !status) return;
+  dialog.onclose = stopInventoryScanner;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    status.textContent = 'Este navegador no permite acceso a la cámara. Usa una cámara compatible y HTTPS.';
+    return;
+  }
+
+  try {
+    const { BrowserQRCodeReader } = await import('@zxing/browser');
+    const reader = new BrowserQRCodeReader();
+    const controls = await reader.decodeFromVideoDevice(undefined, video, (result, _error, scannerControls) => {
+      if (!result) return;
+      scannerControls.stop();
+      handleInventoryScanResult(result.getText());
+    });
+    if (generation !== inventoryScannerGeneration || !dialog.open) {
+      controls.stop();
+      return;
+    }
+    inventoryScannerStop = () => controls.stop();
+    status.textContent = 'Alinea el código QR dentro del recuadro.';
+  } catch (error) {
+    if (generation === inventoryScannerGeneration && dialog.open) {
+      status.textContent = 'No se pudo iniciar la cámara. Revisa los permisos del navegador y vuelve a intentar.';
+      showToast(errorText(error));
+    }
+  }
 }
 
 function renderInvite() {
@@ -889,6 +1179,234 @@ async function handleTicketSettingsSave(form: HTMLFormElement) {
   }
 }
 
+async function handleInventoryAssetSave(form: HTMLFormElement) {
+  if (!profile || !currentUser || !isStaff()) return;
+  const assetId = form.dataset.assetId ?? '';
+  const existing = assetId ? inventoryAssets.find((asset) => asset.id === assetId) : undefined;
+  if (assetId && !existing) return showToast('El equipo ya no está disponible para editar.');
+  const data = new FormData(form);
+  const name = String(data.get('name') ?? '').trim();
+  const categoryId = String(data.get('categoryId') ?? '');
+  const locationId = String(data.get('locationId') ?? '');
+  const assignedToUid = String(data.get('assignedToUid') ?? '') || null;
+  const category = inventoryCategories.find((item) => item.id === categoryId && item.active);
+  const location = inventoryLocations.find((item) => item.id === locationId && item.active);
+  const assignee = assignedToUid ? users.find((user) => user.uid === assignedToUid && user.active) : undefined;
+  const rawStatus = String(data.get('status') ?? '');
+  if (!name || name.length > 100 || !category || !location
+    || (assignedToUid && !assignee)
+    || !Object.hasOwn(INVENTORY_STATUS_LABELS, rawStatus)) {
+    showToast('Revisa el nombre, categoría, ubicación, responsable y estado del equipo.');
+    return;
+  }
+  let specifications: Record<string, string>;
+  try {
+    specifications = inventorySpecificationsFromForm(form);
+  } catch (error) {
+    showToast(errorText(error));
+    return;
+  }
+  let status = rawStatus as InventoryStatus;
+  if (assignedToUid && status === 'available') status = 'assigned';
+  if (!assignedToUid && status === 'assigned') status = 'available';
+  const nextAsset = {
+    assetTag: existing?.assetTag ?? '',
+    name,
+    categoryId,
+    categoryName: category.name,
+    manufacturer: String(data.get('manufacturer') ?? '').trim(),
+    model: String(data.get('model') ?? '').trim(),
+    serialNumber: String(data.get('serialNumber') ?? '').trim(),
+    status,
+    assignedToUid,
+    assignedToName: assignee?.name ?? null,
+    locationId,
+    locationName: location.name,
+    purchaseDate: String(data.get('purchaseDate') ?? ''),
+    lastMaintenanceDate: String(data.get('lastMaintenanceDate') ?? ''),
+    lastInspectionDate: String(data.get('lastInspectionDate') ?? ''),
+    notes: String(data.get('notes') ?? '').trim(),
+    specifications,
+    createdByUid: existing?.createdByUid ?? currentUser.uid,
+    createdByName: existing?.createdByName ?? profile.name,
+    createdAt: existing?.createdAt ?? serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  const changes = existing ? [
+    { field: 'nombre', before: existing.name, after: nextAsset.name },
+    { field: 'categoría', before: existing.categoryName, after: nextAsset.categoryName },
+    { field: 'estado', before: INVENTORY_STATUS_LABELS[existing.status], after: INVENTORY_STATUS_LABELS[nextAsset.status] },
+    { field: 'responsable', before: existing.assignedToName ?? 'Sin asignar', after: nextAsset.assignedToName ?? 'Sin asignar' },
+    { field: 'ubicación', before: existing.locationName, after: nextAsset.locationName },
+    { field: 'fabricante', before: existing.manufacturer, after: nextAsset.manufacturer },
+    { field: 'modelo', before: existing.model, after: nextAsset.model },
+    { field: 'número de serie', before: existing.serialNumber, after: nextAsset.serialNumber },
+    { field: 'fecha de compra', before: existing.purchaseDate, after: nextAsset.purchaseDate },
+    { field: 'último mantenimiento', before: existing.lastMaintenanceDate, after: nextAsset.lastMaintenanceDate },
+    { field: 'última revisión', before: existing.lastInspectionDate, after: nextAsset.lastInspectionDate },
+    { field: 'notas', before: existing.notes ? 'con notas' : 'sin notas', after: nextAsset.notes ? 'con notas' : 'sin notas' },
+  ].filter((change) => change.before !== change.after) : [];
+  const previousSpecifications = existing?.specifications ?? {};
+  const specificationChanges = existing
+    ? JSON.stringify(Object.entries(previousSpecifications).sort(([a], [b]) => a.localeCompare(b)))
+      !== JSON.stringify(Object.entries(specifications).sort(([a], [b]) => a.localeCompare(b)))
+    : false;
+  if (existing && !changes.length && !specificationChanges) {
+    root!.querySelector<HTMLDialogElement>('#modal')?.close();
+    return showToast('No hay cambios para guardar.');
+  }
+
+  setBusy(true);
+  try {
+    const assetCollection = collection(db, 'companies', profile.companyId, 'inventoryAssets');
+    const assetRef = existing
+      ? doc(db, 'companies', profile.companyId, 'inventoryAssets', existing.id)
+      : doc(assetCollection);
+    const historyRef = doc(collection(assetRef, 'history'));
+    const batch = writeBatch(db);
+    batch.set(assetRef, {
+      ...nextAsset,
+      assetTag: existing?.assetTag ?? `IT-${assetRef.id.slice(0, 8).toUpperCase()}`,
+    }, { merge: Boolean(existing) });
+    batch.set(historyRef, {
+      type: existing ? 'updated' : 'created',
+      description: existing
+        ? `Actualizó ${nextAsset.name}: ${[
+          ...changes.map((change) => `${change.field}: ${change.before || '—'} → ${change.after || '—'}`),
+          ...(specificationChanges ? ['especificaciones actualizadas'] : []),
+        ].join('; ').slice(0, 500)}`
+        : `Registró el equipo ${nextAsset.name} en ${category.name}.`,
+      actorUid: currentUser.uid,
+      actorName: profile.name,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+    root!.querySelector<HTMLDialogElement>('#modal')?.close();
+    showToast(existing ? 'Equipo actualizado y bitácora registrada.' : 'Equipo registrado en el inventario.');
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleInventoryDefinitionSave(form: HTMLFormElement) {
+  if (!profile || !currentUser || !isStaff()) return;
+  const kind = form.dataset.kind;
+  if (kind !== 'category' && kind !== 'location') return showToast('Tipo de configuración no válido.');
+  const id = form.dataset.id ?? '';
+  const data = new FormData(form);
+  const name = String(data.get('name') ?? '').trim();
+  const description = String(data.get('description') ?? '').trim();
+  const specificationFields = kind === 'category'
+    ? String(data.get('specificationFields') ?? '').split(/\r?\n/).map((field) => field.trim()).filter(Boolean)
+    : [];
+  const normalizedSpecificationFields = specificationFields.map((field) => field.toLocaleLowerCase());
+  if (!name || name.length > 80 || description.length > 250) {
+    showToast('Revisa el nombre y la descripción.');
+    return;
+  }
+  if (specificationFields.length > 20
+    || specificationFields.some((field) => field.length > 60)
+    || new Set(normalizedSpecificationFields).size !== normalizedSpecificationFields.length) {
+    showToast('Una categoría admite hasta 20 especificaciones con nombres únicos de 60 caracteres como máximo.');
+    return;
+  }
+  const existing = kind === 'category'
+    ? inventoryCategories.find((item) => item.id === id)
+    : inventoryLocations.find((item) => item.id === id);
+  const duplicate = kind === 'category'
+    ? inventoryCategories.some((item) => item.id !== id && item.name.toLocaleLowerCase() === name.toLocaleLowerCase())
+    : inventoryLocations.some((item) => item.id !== id && item.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+  if (duplicate) return showToast(`Ya existe una ${kind === 'category' ? 'categoría' : 'ubicación'} con ese nombre.`);
+
+  setBusy(true);
+  try {
+    const collectionName = kind === 'category' ? 'inventoryCategories' : 'inventoryLocations';
+    const collectionRef = collection(db, 'companies', profile.companyId, collectionName);
+    const itemRef = id
+      ? doc(db, 'companies', profile.companyId, collectionName, id)
+      : doc(collectionRef);
+    const batch = writeBatch(db);
+    batch.set(itemRef, {
+      name,
+      description,
+      active: existing?.active ?? true,
+      ...(kind === 'category' ? { specificationFields } : {}),
+      ...(!existing ? { createdAt: serverTimestamp() } : {}),
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+    if (kind === 'category') {
+      const historyRef = doc(collection(itemRef, 'history'));
+      const oldSpecificationFields = existing && 'specificationFields' in existing
+        ? existing.specificationFields ?? []
+        : [];
+      const specificationFieldsChanged = JSON.stringify(oldSpecificationFields)
+        !== JSON.stringify(specificationFields);
+      const historyDescription = existing
+        ? `Actualizó la categoría ${existing.name} a ${name}${specificationFieldsChanged ? `; especificaciones: ${specificationFields.join(', ') || 'ninguna'}` : ''}.`
+        : `Creó la categoría ${name}${specificationFields.length ? `; especificaciones: ${specificationFields.join(', ')}` : ''}.`;
+      batch.set(historyRef, {
+        type: 'category',
+        description: historyDescription.slice(0, 550),
+        actorUid: currentUser.uid,
+        actorName: profile.name,
+        createdAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+    root!.querySelector<HTMLDialogElement>('#modal')?.close();
+    showToast(`${kind === 'category' ? 'Categoría' : 'Ubicación'} guardada.`);
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleInventoryLogSave(form: HTMLFormElement) {
+  if (!profile || !currentUser || !isStaff()) return;
+  const id = form.dataset.id;
+  const asset = inventoryAssets.find((item) => item.id === id);
+  const data = new FormData(form);
+  const type = String(data.get('type') ?? '');
+  const date = String(data.get('date') ?? '');
+  const description = String(data.get('description') ?? '').trim();
+  if (!asset || !id || (type !== 'maintenance' && type !== 'inspection')
+    || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !description || description.length > 500) {
+    showToast('Revisa el tipo, fecha y detalle de la bitácora.');
+    return;
+  }
+  setBusy(true);
+  try {
+    const assetRef = doc(db, 'companies', profile.companyId, 'inventoryAssets', id);
+    const historyRef = doc(collection(assetRef, 'history'));
+    const batch = writeBatch(db);
+    batch.update(assetRef, {
+      ...(type === 'maintenance' ? { lastMaintenanceDate: date } : { lastInspectionDate: date }),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(historyRef, {
+      type,
+      description: `${type === 'maintenance' ? 'Mantenimiento' : 'Revisión'} (${date}): ${description}`,
+      actorUid: currentUser.uid,
+      actorName: profile.name,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+    inventoryAssets = inventoryAssets.map((item) => item.id === id
+      ? { ...item, ...(type === 'maintenance' ? { lastMaintenanceDate: date } : { lastInspectionDate: date }) }
+      : item);
+    showToast('Actividad guardada y equipo actualizado.');
+    await openInventoryAsset(id);
+    updateInventoryPage();
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function handleInvite(form: HTMLFormElement) {
   const data = new FormData(form);
   if (!currentUser) return;
@@ -1121,6 +1639,9 @@ root.addEventListener('submit', (event) => {
   if (form.id === 'ticket-settings-form') void handleTicketSettingsSave(form);
   if (form.id === 'ticket-teams-form') void handleTicketTeamsSave(form);
   if (form.id === 'ticket-routing-form') void handleTicketRoutingSave(form);
+  if (form.id === 'inventory-asset-form') void handleInventoryAssetSave(form);
+  if (form.id === 'inventory-definition-form') void handleInventoryDefinitionSave(form);
+  if (form.id === 'inventory-log-form') void handleInventoryLogSave(form);
   if (form.id === 'invite-form') void handleInvite(form);
   if (form.id === 'comment-form') void handleComment(form);
   if (form.id === 'company-create-form') void handleCompanyCreate(form);
@@ -1134,6 +1655,13 @@ root.addEventListener('input', (event) => {
     if (list) list.outerHTML = renderTicketRows(visibleTickets(), isLate, users, ticketTeams);
     const count = root!.querySelector('.result-count');
     if (count) count.textContent = `${visibleTickets().length} solicitudes`;
+  }
+  if (target instanceof HTMLInputElement && target.id === 'inventory-search') {
+    inventorySearch = target.value;
+    updateInventoryPage();
+    const searchInput = root!.querySelector<HTMLInputElement>('#inventory-search');
+    searchInput?.focus();
+    searchInput?.setSelectionRange(inventorySearch.length, inventorySearch.length);
   }
   if (target instanceof HTMLInputElement && target.dataset.ticketCategoryName !== undefined) {
     const categoryIndex = Number(target.dataset.ticketCategoryName);
@@ -1187,6 +1715,18 @@ root.addEventListener('change', (event) => {
     if (list) list.outerHTML = renderTicketRows(visibleTickets(), isLate, users, ticketTeams);
     const count = root!.querySelector('.result-count');
     if (count) count.textContent = `${visibleTickets().length} solicitudes`;
+  }
+  if (target.id === 'inventory-status-filter') {
+    inventoryStatusFilter = target.value as InventoryStatus | '';
+    updateInventoryPage();
+  }
+  if (target.id === 'inventory-category-filter') {
+    inventoryCategoryFilter = target.value;
+    updateInventoryPage();
+  }
+  if (target.matches('[data-inventory-category]')) {
+    const form = target.closest<HTMLFormElement>('#inventory-asset-form');
+    if (form) updateInventorySpecificationFields(form, inventoryCategories);
   }
   if (target.matches('[data-ticket-category]')) updateTicketTypeOptions(target);
   if (target.matches('[data-ticket-type]')) updateTicketIssueOptions(target);
@@ -1251,6 +1791,51 @@ root.addEventListener('click', async (event) => {
     await openTicketAttachment(button);
   } else if (action === 'save-ticket-assignment') {
     await updateTicketAssignment(button);
+  } else if (action === 'inventory-new') {
+    if (!isStaff()) return showToast('No tienes permiso para registrar equipos.');
+    showInventoryModal(renderInventoryAssetForm(inventoryCategories, inventoryLocations, users));
+  } else if (action === 'inventory-detail' && button.dataset.id) {
+    await openInventoryAsset(button.dataset.id);
+  } else if (action === 'inventory-qr' && button.dataset.id) {
+    await openInventoryQr(button.dataset.id);
+  } else if (action === 'inventory-scan') {
+    await openInventoryScanner();
+  } else if (action === 'inventory-stop-scan') {
+    stopInventoryScanner();
+    const status = root!.querySelector<HTMLElement>('.inventory-scanner-status');
+    if (status) status.textContent = 'Escáner detenido.';
+  } else if (action === 'inventory-add-spec') {
+    const form = button.closest<HTMLFormElement>('#inventory-asset-form');
+    const fields = form?.querySelector<HTMLElement>('[data-inventory-spec-fields]');
+    if (form && fields) {
+      fields.insertAdjacentHTML('beforeend', renderInventoryCustomSpecificationRow());
+      fields.querySelector<HTMLInputElement>('.inventory-spec-row:last-child [data-inventory-spec-name]')?.focus();
+    }
+  } else if (action === 'inventory-remove-spec') {
+    const form = button.closest<HTMLFormElement>('#inventory-asset-form');
+    button.closest('[data-inventory-spec-row]')?.remove();
+    if (form) updateInventorySpecificationFields(form, inventoryCategories);
+  } else if (action === 'inventory-edit' && button.dataset.id) {
+    if (!isStaff()) return showToast('No tienes permiso para editar equipos.');
+    const asset = inventoryAssets.find((item) => item.id === button.dataset.id);
+    if (asset) showInventoryModal(renderInventoryAssetForm(inventoryCategories, inventoryLocations, users, asset));
+  } else if (action === 'inventory-add-category') {
+    if (!isStaff()) return showToast('No tienes permiso para administrar categorías.');
+    showInventoryModal(renderInventoryDefinitionForm('category'));
+  } else if (action === 'inventory-add-location') {
+    if (!isStaff()) return showToast('No tienes permiso para administrar ubicaciones.');
+    showInventoryModal(renderInventoryDefinitionForm('location'));
+  } else if (action === 'inventory-edit-category' && button.dataset.id) {
+    if (!isStaff()) return showToast('No tienes permiso para administrar categorías.');
+    const category = inventoryCategories.find((item) => item.id === button.dataset.id);
+    if (category) showInventoryModal(renderInventoryDefinitionForm('category', category));
+  } else if (action === 'inventory-edit-location' && button.dataset.id) {
+    if (!isStaff()) return showToast('No tienes permiso para administrar ubicaciones.');
+    const location = inventoryLocations.find((item) => item.id === button.dataset.id);
+    if (location) showInventoryModal(renderInventoryDefinitionForm('location', location));
+  } else if (action === 'inventory-category-history' && button.dataset.id) {
+    if (!isStaff()) return showToast('No tienes permiso para consultar esta bitácora.');
+    await openInventoryCategoryHistory(button.dataset.id);
   } else if (action === 'signout') {
     await signOut(auth);
   } else if (action === 'new-ticket') {
@@ -1318,6 +1903,8 @@ root.addEventListener('click', (event) => {
 onAuthStateChanged(auth, async (user) => {
   currentUser = user;
   if (!user) {
+    stopInventoryScanner();
+    stopInventoryListeners();
     profile = null;
     platformAdminAccess = false;
     tickets = [];
@@ -1332,6 +1919,15 @@ onAuthStateChanged(auth, async (user) => {
     ticketRouting = {};
     ticketSettingsError = '';
     expandedTicketCategoryIndex = -1;
+    inventoryAssets = [];
+    inventoryCategories = [];
+    inventoryLocations = [];
+    inventoryLoadError = '';
+    inventoryLoading = false;
+    inventorySearch = '';
+    inventoryStatusFilter = '';
+    inventoryCategoryFilter = '';
+    pendingInventoryAssetId = '';
     if (pendingLoginMessage) {
       const message = pendingLoginMessage;
       pendingLoginMessage = '';

@@ -67,6 +67,57 @@ export interface TicketRoutingRule {
 
 export type TicketRoutingMap = Record<string, Record<string, Record<string, TicketRoutingRule>>>;
 
+export type InventoryStatus = 'available' | 'assigned' | 'maintenance' | 'repair' | 'retired' | 'lost';
+
+export interface InventoryAsset {
+  id: string;
+  assetTag: string;
+  name: string;
+  categoryId: string;
+  categoryName: string;
+  manufacturer: string;
+  model: string;
+  serialNumber: string;
+  status: InventoryStatus;
+  assignedToUid: string | null;
+  assignedToName: string | null;
+  locationId: string;
+  locationName: string;
+  purchaseDate: string;
+  lastMaintenanceDate: string;
+  lastInspectionDate: string;
+  notes: string;
+  specifications: Record<string, string>;
+  createdByUid: string;
+  createdByName: string;
+  createdAt: Timestamp | null;
+  updatedAt: Timestamp | null;
+}
+
+export interface InventoryCategory {
+  id: string;
+  name: string;
+  description: string;
+  specificationFields: string[];
+  active: boolean;
+}
+
+export interface InventoryLocation {
+  id: string;
+  name: string;
+  description: string;
+  active: boolean;
+}
+
+export interface InventoryHistoryEntry {
+  id: string;
+  type: 'created' | 'updated' | 'maintenance' | 'inspection' | 'category';
+  description: string;
+  actorUid: string;
+  actorName: string;
+  createdAt: Timestamp | null;
+}
+
 export interface TicketComment {
   id: string;
   authorId: string;

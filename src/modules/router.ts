@@ -1,4 +1,4 @@
-export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'settings';
+export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'settings' | 'inventory';
 export type AppRoute = AuthenticatedRoute | 'home' | 'login';
 
 const routePaths: Record<AppRoute, string> = {
@@ -11,6 +11,7 @@ const routePaths: Record<AppRoute, string> = {
   'error-reports': '/admin/error-reports',
   companies: '/platform/companies',
   settings: '/admin/settings',
+  inventory: '/inventory',
 };
 
 export function routeHref(route: AppRoute) {
@@ -18,7 +19,17 @@ export function routeHref(route: AppRoute) {
 }
 
 export function routeFromHash(hash: string): AppRoute {
-  const path = hash.replace(/^#/, '');
+  const path = hash.replace(/^#/, '').split('?')[0];
   const route = Object.entries(routePaths).find(([, routePath]) => routePath === path)?.[0];
   return (route as AppRoute | undefined) ?? 'home';
+}
+
+export function inventoryAssetIdFromHash(hash: string) {
+  const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
+  return new URLSearchParams(query).get('asset') ?? '';
+}
+
+export function inventoryCompanyIdFromHash(hash: string) {
+  const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
+  return new URLSearchParams(query).get('company') ?? '';
 }
