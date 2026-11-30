@@ -22,7 +22,7 @@ import { renderCompanies } from './modules/companies-view';
 import { buildReportsCsv, renderErrorReportDialog, renderErrorReports, renderSystemReports } from './modules/reports-view';
 import { routeFromHash, routeHref, type AuthenticatedRoute } from './modules/router';
 import { isSalesPlanId, renderSalesContactDialog, type SalesPlanId } from './modules/sales-view';
-import { renderTicketSettings } from './modules/settings-view';
+import { renderTeamEditor, renderTicketSettings } from './modules/settings-view';
 import { renderNewTicketDialog, renderTicketDetailDialog, renderTicketRows } from './modules/ticket-view';
 import {
   isTicketAttachment,
@@ -30,6 +30,18 @@ import {
   ticketAttachmentContentType,
   validateTicketAttachments,
 } from './modules/ticket-attachments';
+import {
+  isSupportUser,
+  parseTicketRouting,
+  parseTicketTeams,
+  pruneTicketRouting,
+  routeForTicket,
+  ticketAssigneeIds,
+  ticketRoutingFromForm,
+  ticketRoutingToMap,
+  ticketTeamsFromForm,
+  ticketTeamsToMap,
+} from './modules/ticket-flow';
 import {
   parseTicketCategoryMap,
   ticketCategoriesFromForm,
@@ -50,6 +62,8 @@ import {
   type Ticket,
   type TicketCategoryOption,
   type TicketComment,
+  type TicketRoutingMap,
+  type TicketTeam,
   type TicketStatus,
   type UserProfile,
 } from './types';
@@ -76,6 +90,8 @@ let activeView: AuthenticatedRoute = 'mine';
 let platformAdminAccess = false;
 let companyName = '';
 let ticketCategories = defaultTicketCategoryOptions();
+let ticketTeams: TicketTeam[] = [];
+let ticketRouting: TicketRoutingMap = {};
 let ticketSettingsError = '';
 let expandedTicketCategoryIndex = -1;
 let loginCompanyId = '';
@@ -253,11 +269,19 @@ async function loadTicketSettings() {
     ticketCategories = snapshot.exists()
       ? parseTicketCategoryMap(snapshot.get('ticketCategories'))
       : defaultTicketCategoryOptions();
+    ticketTeams = snapshot.exists() ? parseTicketTeams(snapshot.get('ticketTeams')) : [];
+    ticketRouting = snapshot.exists() ? parseTicketRouting(snapshot.get('ticketRouting')) : {};
     ticketSettingsError = '';
   } catch (error) {
     ticketSettingsError = errorText(error);
     ticketCategories = [];
+    ticketTeams = [];
+    ticketRouting = {};
   }
+}
+
+function supportUserIds() {
+  return users.filter(isSupportUser).map((user) => user.uid);
 }
 
 async function loadTickets() {
@@ -337,7 +361,8 @@ function roleName(role: Role) {
 
 function visibleTickets() {
   const scopedTickets = activeView === 'mine'
-    ? tickets.filter((ticket) => ticket.createdBy === currentUser?.uid || ticket.assignedTo === currentUser?.uid)
+    ? tickets.filter((ticket) => ticket.createdBy === currentUser?.uid
+      || ticketAssigneeIds(ticket, ticketTeams).includes(currentUser?.uid ?? ''))
     : tickets;
   return scopedTickets.filter((ticket) => {
     const matchesSearch = !search || [
@@ -366,7 +391,7 @@ function renderApp() {
 
   const openCount = tickets.filter((ticket) => ticket.status !== 'resuelto').length;
   const myOpenCount = tickets.filter((ticket) => ticket.status !== 'resuelto'
-    && (ticket.createdBy === signedInUser.uid || ticket.assignedTo === signedInUser.uid)).length;
+    && (ticket.createdBy === signedInUser.uid || ticketAssigneeIds(ticket, ticketTeams).includes(signedInUser.uid))).length;
   const viewTitle = activeView === 'error-reports'
     ? 'Reporte de errores'
     : activeView === 'companies'
@@ -386,7 +411,7 @@ function renderApp() {
     : activeView === 'companies'
       ? 'Crea empresas y administra su suscripción y acceso.'
     : activeView === 'settings'
-      ? 'Administra la clasificación que se usa al crear tickets en tu empresa.'
+      ? 'Administra categorías, equipos y asignación automática de tickets en tu empresa.'
     : activeView === 'users'
       ? 'Invita personas y revisa sus roles dentro de tu empresa.'
       : activeView === 'tickets'
@@ -421,9 +446,16 @@ function renderApp() {
           ${activeView === 'users' ? `<p class="notice">Empresa: <strong>${escapeHtml(companyName)}</strong> · Código ${escapeHtml(profile.companyId)}</p>` : ''}
           ${ticketSettingsError && activeView !== 'settings' ? `<div class="notice error" role="alert">No se pudo cargar la configuración de tickets: ${escapeHtml(ticketSettingsError)}</div>` : ''}
           ${activeView === 'companies' ? renderCompanies(companies, companiesLoadError)
-            : activeView === 'settings' ? renderTicketSettings(ticketCategories, ticketSettingsError, expandedTicketCategoryIndex)
+            : activeView === 'settings' ? renderTicketSettings(
+              ticketCategories,
+              ticketTeams,
+              ticketRouting,
+              users,
+              ticketSettingsError,
+              expandedTicketCategoryIndex,
+            )
             : activeView === 'users' ? renderUsersTable(users, roleName) : activeView === 'reports'
-            ? renderSystemReports(tickets, users) : activeView === 'error-reports'
+            ? renderSystemReports(tickets, users, ticketTeams) : activeView === 'error-reports'
             ? reportsLoadError
               ? `<div class="notice error" role="alert">${escapeHtml(reportsLoadError)}</div>`
               : renderErrorReports(reports, (report) => report.createdAt?.toDate().toLocaleString('es', {
@@ -436,7 +468,7 @@ function renderApp() {
               <select id="status-filter" aria-label="Filtrar por estado"><option value="">Todos los estados</option>${Object.entries(STATUS_LABELS).map(([key, label]) => `<option value="${key}" ${statusFilter === key ? 'selected' : ''}>${label}</option>`).join('')}</select>
               <span class="result-count">${visibleTickets().length} solicitudes</span>
             </div>
-            ${renderTicketRows(visibleTickets(), isLate)}`}
+            ${renderTicketRows(visibleTickets(), isLate, users, ticketTeams)}`}
         </section>
       </main>
     </div>
@@ -511,6 +543,7 @@ async function renderTicketDetail(id: string) {
   dialog.innerHTML = renderTicketDetailDialog(ticket, comments, {
     isStaff: isStaff(),
     users,
+    teams: ticketTeams,
     currentUserId: currentUser?.uid ?? '',
     isLate,
     formatDate: (timestamp) => timestamp?.toDate().toLocaleString('es', {
@@ -713,6 +746,68 @@ async function handleSalesContact(form: HTMLFormElement) {
   }
 }
 
+async function handleTicketTeamsSave(form: HTMLFormElement) {
+  if (!profile || !isAdmin()) return;
+  let teams: TicketTeam[];
+  try {
+    teams = ticketTeamsFromForm(form, users);
+  } catch (error) {
+    showToast(errorText(error));
+    return;
+  }
+  const routing = pruneTicketRouting(ticketRouting, ticketCategories, teams, users);
+  setBusy(true);
+  try {
+    await setDoc(doc(db, 'companySettings', profile.companyId), {
+      companyId: profile.companyId,
+      ticketCategories: ticketCategoriesToMap(ticketCategories),
+      ticketTeams: ticketTeamsToMap(teams),
+      ticketRouting: ticketRoutingToMap(routing),
+      supportUserIds: supportUserIds(),
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+    ticketTeams = teams;
+    ticketRouting = routing;
+    ticketSettingsError = '';
+    renderApp();
+    showToast('Equipos guardados. Revisa las reglas de asignación si cambió algún miembro.');
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleTicketRoutingSave(form: HTMLFormElement) {
+  if (!profile || !isAdmin()) return;
+  let routing: TicketRoutingMap;
+  try {
+    routing = ticketRoutingFromForm(form, ticketCategories, ticketTeams, users);
+  } catch (error) {
+    showToast(errorText(error));
+    return;
+  }
+  setBusy(true);
+  try {
+    await setDoc(doc(db, 'companySettings', profile.companyId), {
+      companyId: profile.companyId,
+      ticketCategories: ticketCategoriesToMap(ticketCategories),
+      ticketTeams: ticketTeamsToMap(ticketTeams),
+      ticketRouting: ticketRoutingToMap(routing),
+      supportUserIds: supportUserIds(),
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+    ticketRouting = routing;
+    ticketSettingsError = '';
+    renderApp();
+    showToast('Flujo de asignación guardado.');
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function handleTicketCreate(form: HTMLFormElement) {
   if (!currentUser || !profile || ticketSettingsError) return;
   const data = new FormData(form);
@@ -727,6 +822,9 @@ async function handleTicketCreate(form: HTMLFormElement) {
     showToast('Selecciona una categoría, tipo y falla válidos.');
     return;
   }
+  const route = routeForTicket(ticketRouting, category, categoryType, issue);
+  const assignedToIds = route?.userIds ?? [];
+  const assignedTeamIds = route?.teamIds ?? [];
   setBusy(true);
   try {
     await addDoc(collection(db, 'tickets'), {
@@ -740,7 +838,9 @@ async function handleTicketCreate(form: HTMLFormElement) {
       status: 'abierto',
       createdBy: currentUser.uid,
       createdByName: profile.name,
-      assignedTo: null,
+      assignedTo: assignedToIds[0] ?? null,
+      assignedToIds,
+      assignedTeamIds,
       createdAt: serverTimestamp(),
       dueDate: String(data.get('dueDate') ?? today()),
       updatedAt: serverTimestamp(),
@@ -766,14 +866,19 @@ async function handleTicketSettingsSave(form: HTMLFormElement) {
     showToast(errorText(error));
     return;
   }
+  const routing = pruneTicketRouting(ticketRouting, categories, ticketTeams, users);
   setBusy(true);
   try {
     await setDoc(doc(db, 'companySettings', profile.companyId), {
       companyId: profile.companyId,
       ticketCategories: ticketCategoriesToMap(categories),
+      ticketTeams: ticketTeamsToMap(ticketTeams),
+      ticketRouting: ticketRoutingToMap(routing),
+      supportUserIds: supportUserIds(),
       updatedAt: serverTimestamp(),
-    });
+    }, { merge: true });
     ticketCategories = categories;
+    ticketRouting = routing;
     ticketSettingsError = '';
     renderApp();
     showToast('Configuración de tickets guardada.');
@@ -903,13 +1008,16 @@ async function handleComment(form: HTMLFormElement) {
   }
 }
 
-async function downloadTicketAttachment(button: HTMLButtonElement) {
+async function openTicketAttachment(button: HTMLButtonElement) {
   const path = button.dataset.path;
   const ticketId = button.dataset.ticketId;
   const commentId = button.dataset.commentId;
   if (!path || !ticketId || !commentId) {
     return showToast('No se pudo identificar el archivo adjunto.');
   }
+  const viewer = window.open('about:blank', '_blank');
+  if (!viewer) return showToast('Permite las ventanas emergentes para abrir el adjunto.');
+  viewer.opener = null;
   button.disabled = true;
   try {
     const result = await postTicketAttachmentApi({
@@ -918,19 +1026,10 @@ async function downloadTicketAttachment(button: HTMLButtonElement) {
       commentId,
       path,
     });
-    if (typeof result.signedUrl !== 'string') throw new Error('Supabase no preparó la descarga.');
-    const response = await fetch(result.signedUrl);
-    if (!response.ok) throw new Error('No se pudo descargar el archivo adjunto.');
-    const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = button.dataset.name ?? 'archivo-adjunto';
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    if (typeof result.signedUrl !== 'string') throw new Error('Supabase no preparó la vista previa.');
+    viewer.location.href = result.signedUrl;
   } catch (error) {
+    viewer.close();
     showToast(errorText(error));
   } finally {
     button.disabled = false;
@@ -946,7 +1045,6 @@ async function updateTicketField(select: HTMLSelectElement) {
     updatedAt: ReturnType<typeof serverTimestamp>;
     status?: TicketStatus;
     priority?: Priority;
-    assignedTo?: string | null;
     closedAt?: ReturnType<typeof serverTimestamp> | null;
   } = { updatedAt: serverTimestamp() };
   if (field === 'status') {
@@ -954,8 +1052,6 @@ async function updateTicketField(select: HTMLSelectElement) {
     update.closedAt = value === 'resuelto' ? serverTimestamp() : null;
   } else if (field === 'priority') {
     update.priority = value as Priority;
-  } else if (field === 'assignedTo') {
-    update.assignedTo = value || null;
   } else return;
 
   try {
@@ -967,6 +1063,36 @@ async function updateTicketField(select: HTMLSelectElement) {
   } catch (error) {
     showToast(errorText(error));
     await renderTicketDetail(ticket.id);
+  }
+}
+
+async function updateTicketAssignment(button: HTMLButtonElement) {
+  const id = button.dataset.id;
+  const editor = button.closest('.ticket-assignment-editor');
+  if (!id || !editor || !isStaff()) return;
+  const assigneeSelect = editor.querySelector<HTMLSelectElement>('[data-ticket-assignee-ids]');
+  const teamSelect = editor.querySelector<HTMLSelectElement>('[data-ticket-team-ids]');
+  if (!assigneeSelect || !teamSelect) return;
+  const assignedToIds = [...new Set(Array.from(assigneeSelect.selectedOptions, (option) => option.value))];
+  const assignedTeamIds = [...new Set(Array.from(teamSelect.selectedOptions, (option) => option.value))];
+
+  button.disabled = true;
+  try {
+    await updateDoc(doc(db, 'tickets', id), {
+      assignedTo: assignedToIds[0] ?? null,
+      assignedToIds,
+      assignedTeamIds,
+      updatedAt: serverTimestamp(),
+    });
+    await loadTickets();
+    renderApp();
+    await renderTicketDetail(id);
+    showToast('Responsables del ticket actualizados.');
+  } catch (error) {
+    showToast(errorText(error));
+    await renderTicketDetail(id);
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -993,6 +1119,8 @@ root.addEventListener('submit', (event) => {
   if (form.id === 'sales-contact-form') void handleSalesContact(form);
   if (form.id === 'ticket-form') void handleTicketCreate(form);
   if (form.id === 'ticket-settings-form') void handleTicketSettingsSave(form);
+  if (form.id === 'ticket-teams-form') void handleTicketTeamsSave(form);
+  if (form.id === 'ticket-routing-form') void handleTicketRoutingSave(form);
   if (form.id === 'invite-form') void handleInvite(form);
   if (form.id === 'comment-form') void handleComment(form);
   if (form.id === 'company-create-form') void handleCompanyCreate(form);
@@ -1003,7 +1131,7 @@ root.addEventListener('input', (event) => {
   if (target instanceof HTMLInputElement && target.id === 'search') {
     search = target.value;
     const list = root!.querySelector('.ticket-list, .empty-state');
-    if (list) list.outerHTML = renderTicketRows(visibleTickets(), isLate);
+    if (list) list.outerHTML = renderTicketRows(visibleTickets(), isLate, users, ticketTeams);
     const count = root!.querySelector('.result-count');
     if (count) count.textContent = `${visibleTickets().length} solicitudes`;
   }
@@ -1056,7 +1184,7 @@ root.addEventListener('change', (event) => {
   if (target.id === 'status-filter') {
     statusFilter = target.value as TicketStatus | '';
     const list = root!.querySelector('.ticket-list, .empty-state');
-    if (list) list.outerHTML = renderTicketRows(visibleTickets(), isLate);
+    if (list) list.outerHTML = renderTicketRows(visibleTickets(), isLate, users, ticketTeams);
     const count = root!.querySelector('.result-count');
     if (count) count.textContent = `${visibleTickets().length} solicitudes`;
   }
@@ -1096,7 +1224,7 @@ root.addEventListener('click', async (event) => {
   } else if (action === 'update-report-status') {
     await updateReportStatus(button);
   } else if (action === 'export-reports') {
-    const csv = buildReportsCsv(tickets);
+    const csv = buildReportsCsv(tickets, users, ticketTeams);
     const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1119,12 +1247,23 @@ root.addEventListener('click', async (event) => {
     await updateManagedCompany(button, 'resume');
   } else if (action === 'company-delete') {
     await updateManagedCompany(button, 'delete');
-  } else if (action === 'download-ticket-attachment') {
-    await downloadTicketAttachment(button);
+  } else if (action === 'open-ticket-attachment') {
+    await openTicketAttachment(button);
+  } else if (action === 'save-ticket-assignment') {
+    await updateTicketAssignment(button);
   } else if (action === 'signout') {
     await signOut(auth);
   } else if (action === 'new-ticket') {
     await renderNewTicket();
+  } else if (action === 'add-ticket-team') {
+    const list = root!.querySelector<HTMLElement>('.ticket-team-list');
+    if (list) {
+      const team = { id: `team-${crypto.randomUUID()}`, name: '', memberIds: [] };
+      list.insertAdjacentHTML('beforeend', renderTeamEditor(team, users));
+      list.querySelector<HTMLInputElement>('[data-ticket-team-editor]:last-child [data-ticket-team-name]')?.focus();
+    }
+  } else if (action === 'remove-ticket-team') {
+    button.closest('[data-ticket-team-editor]')?.remove();
   } else if (action === 'add-ticket-category') {
     ticketCategories.push({ name: '', types: [{ name: '', issues: [''] }] });
     expandedTicketCategoryIndex = ticketCategories.length - 1;
@@ -1189,6 +1328,8 @@ onAuthStateChanged(auth, async (user) => {
     companiesLoadError = '';
     companyName = '';
     ticketCategories = defaultTicketCategoryOptions();
+    ticketTeams = [];
+    ticketRouting = {};
     ticketSettingsError = '';
     expandedTicketCategoryIndex = -1;
     if (pendingLoginMessage) {

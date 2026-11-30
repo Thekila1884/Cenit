@@ -19,7 +19,7 @@ La navegación usa rutas con enlaces directos: `#/tickets/mine`, `#/tickets/all`
 
 ## Configuración de tickets
 
-Los administradores pueden configurar desde **Configuración** las categorías, tipos y fallas disponibles en el formulario de tickets. Las opciones se guardan por empresa en `companySettings/{companyId}`; por ejemplo, `Periféricos → Mouse → Dañado / Sin batería / No funciona`. Los demás usuarios de la misma empresa pueden seleccionar esas opciones al crear tickets. El campo visible **Asunto** conserva el nombre interno `title` para no afectar los tickets existentes.
+Los administradores pueden configurar desde **Configuración** las categorías, tipos y fallas disponibles en el formulario de tickets. También pueden crear equipos con varios agentes y definir responsables —personas, equipos o ambos— para cada combinación de categoría, tipo y falla. Las reglas asignan automáticamente los tickets nuevos; el personal de soporte puede ajustar después varios responsables desde el detalle del ticket. Las opciones se guardan por empresa en `companySettings/{companyId}`; por ejemplo, `Periféricos → Mouse → Dañado / Sin batería / No funciona`. Los demás usuarios de la misma empresa pueden seleccionar esas opciones al crear tickets. El campo visible **Asunto** conserva el nombre interno `title` para no afectar los tickets existentes.
 
 ## Desarrollo local
 
@@ -115,7 +115,8 @@ En Vercel, configura las variables de Resend y Firebase Admin indicadas arriba y
 - `companies/{companyId}`: empresa; lectura limitada a usuarios activos de ese tenant.
 - `users/{uid}`: perfil de usuario con `companyId`. La escritura desde el cliente está bloqueada.
 - `tickets/{ticketId}`: solicitud y estado operativo, siempre asociada a un `companyId`.
-- `companySettings/{companyId}`: categorías de tickets de la empresa; lectura para miembros activos y escritura exclusiva de administradores del mismo tenant.
+- `companySettings/{companyId}`: categorías, equipos, reglas de asignación y usuarios de soporte de la empresa; lectura para miembros activos y escritura exclusiva de administradores del mismo tenant.
+- `tickets/{ticketId}`: `assignedToIds` conserva las asignaciones directas múltiples y `assignedTeamIds` los equipos asignados; `assignedTo` mantiene compatibilidad con el responsable principal.
 - `tickets/{ticketId}/comments/{commentId}`: actividad escrita como comentarios inmutables.
 - `ticket-attachments/{companyId}/{ticketId}/{uid}/{fileId}`: objetos privados en Supabase Storage vinculados a mensajes; la API de Vercel comprueba el tenant, el ticket y el mensaje antes de emitir enlaces temporales.
 - `errorReports/{reportId}`: reportes enviados al soporte, con lectura y revisión limitadas a administradores de la empresa asociada.

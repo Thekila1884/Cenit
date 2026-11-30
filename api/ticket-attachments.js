@@ -123,8 +123,7 @@ async function createDownload(data, user, ticketSnapshot, storage) {
     throw new HttpError(403, 'No tienes acceso a este archivo.');
   }
 
-  const filename = attachment.name.replace(/[\r\n"]/g, '_').slice(0, 255);
-  const { data: signedDownload, error } = await storage.createSignedUrl(path, 60, { download: filename });
+  const { data: signedDownload, error } = await storage.createSignedUrl(path, 60);
   if (error || !signedDownload?.signedUrl) {
     throw new Error(`Supabase no pudo preparar la descarga${error?.statusCode ? ` (${error.statusCode})` : ''}.`);
   }

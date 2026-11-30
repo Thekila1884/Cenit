@@ -6,33 +6,51 @@ import {
   type TicketAttachment,
   type TicketCategoryOption,
   type TicketComment,
+  type TicketTeam,
   type UserProfile,
 } from '../types';
 import { formatAttachmentSize, TICKET_ATTACHMENT_ACCEPT } from './ticket-attachments';
+import { ticketAssigneeIds, ticketAssignedTeamIds, ticketDirectAssigneeIds } from './ticket-flow';
 
 interface TicketDetailOptions {
   isStaff: boolean;
   users: UserProfile[];
+  teams: TicketTeam[];
   currentUserId: string;
   isLate: (ticket: Ticket) => boolean;
   formatDate: (timestamp: Ticket['createdAt']) => string;
 }
 
-export function renderTicketRows(items: Ticket[], isLate: (ticket: Ticket) => boolean) {
+export function renderTicketRows(
+  items: Ticket[],
+  isLate: (ticket: Ticket) => boolean,
+  users: UserProfile[] = [],
+  teams: TicketTeam[] = [],
+) {
   if (!items.length) return '<div class="empty-state"><span class="empty-icon">✓</span><h2>No hay tickets</h2><p>Cuando haya solicitudes, aparecerán aquí.</p></div>';
-  return `<div class="ticket-list">${items.map((ticket) => `
+  return `<div class="ticket-list">${items.map((ticket) => {
+    const assignedTo = ticketAssigneeIds(ticket, teams)
+      .map((id) => users.find((user) => user.uid === id)?.name)
+      .filter((name): name is string => Boolean(name));
+    const assignedTeams = teams.filter((team) => ticketAssignedTeamIds(ticket).includes(team.id)).map((team) => team.name);
+    const metadata = [
+      ticket.category,
+      ticket.categoryType,
+      ticket.issue,
+      ticket.createdByName,
+      ...((assignedTo.length || assignedTeams.length)
+        ? [`Responsables: ${[...assignedTeams, ...assignedTo].join(', ')}`]
+        : []),
+    ].filter(Boolean);
+    return `
     <button class="ticket-row" type="button" data-action="detail" data-id="${escapeHtml(ticket.id)}">
       <span class="ticket-id">TK-${ticket.id.slice(0, 6).toUpperCase()}</span>
-      <span class="ticket-main"><strong>${escapeHtml(ticket.title)}</strong><small>${escapeHtml([
-        ticket.category,
-        ticket.categoryType,
-        ticket.issue,
-        ticket.createdByName,
-      ].filter(Boolean).join(' · '))}</small></span>
+      <span class="ticket-main"><strong>${escapeHtml(ticket.title)}</strong><small>${escapeHtml(metadata.join(' · '))}</small></span>
       <span class="badge status-${ticket.status}">${STATUS_LABELS[ticket.status]}</span>
       <span class="badge priority-${ticket.priority}">${PRIORITY_LABELS[ticket.priority]}</span>
       <span class="due ${isLate(ticket) ? 'late' : ''}">${escapeHtml(ticket.dueDate)}${isLate(ticket) ? ' · vencido' : ''}</span>
-    </button>`).join('')}</div>`;
+    </button>`;
+  }).join('')}</div>`;
 }
 
 export function renderNewTicketDialog(today: string, categories: TicketCategoryOption[]) {
@@ -61,6 +79,15 @@ export function renderTicketDetailDialog(
   attachmentsAvailable: boolean,
 ) {
   const assignee = options.users.find((user) => user.uid === ticket.assignedTo);
+  const assigneeNames = ticketAssigneeIds(ticket, options.teams)
+    .map((id) => options.users.find((user) => user.uid === id)?.name)
+    .filter((name): name is string => Boolean(name));
+  const assignedTeamIds = ticketAssignedTeamIds(ticket);
+  const assignedTeamNames = options.teams
+    .filter((team) => assignedTeamIds.includes(team.id))
+    .map((team) => team.name);
+  const assignmentSummary = [...assignedTeamNames, ...assigneeNames];
+  const selectedAssigneeIds = ticketDirectAssigneeIds(ticket);
   return `
     <div class="ticket-detail-layout">
       <section class="ticket-detail-main">
@@ -73,7 +100,20 @@ export function renderTicketDetailDialog(
           <div><small>Solicitante</small><strong>${escapeHtml(ticket.createdByName)}</strong></div>
           <div><small>Estado</small>${options.isStaff ? `<select data-ticket-field="status" data-id="${escapeHtml(ticket.id)}">${Object.entries(STATUS_LABELS).map(([key, label]) => `<option value="${key}" ${ticket.status === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : `<span class="badge status-${ticket.status}">${STATUS_LABELS[ticket.status]}</span>`}</div>
           <div><small>Prioridad</small>${options.isStaff ? `<select data-ticket-field="priority" data-id="${escapeHtml(ticket.id)}">${Object.entries(PRIORITY_LABELS).map(([key, label]) => `<option value="${key}" ${ticket.priority === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : `<span class="badge priority-${ticket.priority}">${PRIORITY_LABELS[ticket.priority]}</span>`}</div>
-          <div><small>Asignado a</small>${options.isStaff ? `<select data-ticket-field="assignedTo" data-id="${escapeHtml(ticket.id)}"><option value="">Sin asignar</option>${options.users.filter((user) => user.active && user.role !== 'user').map((user) => `<option value="${escapeHtml(user.uid)}" ${ticket.assignedTo === user.uid ? 'selected' : ''}>${escapeHtml(user.name)}</option>`).join('')}</select>` : `<strong>${escapeHtml(assignee?.name ?? 'Sin asignar')}</strong>`}</div>
+          <div class="ticket-assignment-field"><small>Responsables</small>${options.isStaff ? `
+            <details class="ticket-assignment-control">
+              <summary>${assignmentSummary.length ? escapeHtml(assignmentSummary.join(', ')) : 'Sin asignar'}</summary>
+              <div class="ticket-assignment-editor">
+                <label>Equipos<select multiple data-ticket-team-ids size="${Math.min(Math.max(options.teams.length, 2), 5)}">
+                  ${options.teams.map((team) => `<option value="${escapeHtml(team.id)}" ${assignedTeamIds.includes(team.id) ? 'selected' : ''}>${escapeHtml(team.name)}</option>`).join('')}
+                </select></label>
+                <label>Personas<select multiple data-ticket-assignee-ids size="${Math.min(Math.max(options.users.filter((user) => user.active && user.role !== 'user').length, 2), 5)}">
+                  ${options.users.filter((user) => user.active && user.role !== 'user').map((user) => `<option value="${escapeHtml(user.uid)}" ${selectedAssigneeIds.includes(user.uid) ? 'selected' : ''}>${escapeHtml(user.name)}</option>`).join('')}
+                </select></label>
+                <small>Mantén Ctrl/Cmd al seleccionar varias opciones.</small>
+                <button class="button secondary compact-button" type="button" data-action="save-ticket-assignment" data-id="${escapeHtml(ticket.id)}">Guardar asignación</button>
+              </div>
+            </details>` : `<strong>${escapeHtml(assignmentSummary.join(', ') || assignee?.name || 'Sin asignar')}</strong>`}</div>
           <div><small>Fecha límite</small><strong class="${options.isLate(ticket) ? 'late' : ''}">${escapeHtml(ticket.dueDate || '—')}</strong></div>
           <div><small>Creado</small><strong>${options.formatDate(ticket.createdAt)}</strong></div>
         </div>
@@ -86,8 +126,8 @@ export function renderTicketDetailDialog(
               <div class="chat-message-meta"><strong>${escapeHtml(comment.authorName)}</strong><time>${options.formatDate(comment.createdAt)}</time></div>
               ${comment.text ? `<p>${escapeHtml(comment.text)}</p>` : ''}
               ${comment.attachments?.length ? `<ul class="ticket-attachments">${comment.attachments.map((attachment: TicketAttachment) => `
-                <li><button class="attachment-download" type="button" data-action="download-ticket-attachment" data-ticket-id="${escapeHtml(ticket.id)}" data-comment-id="${escapeHtml(comment.id)}" data-path="${escapeHtml(attachment.path)}" data-name="${escapeHtml(attachment.name)}" ${attachmentsAvailable ? '' : 'disabled'}>
-                  <span aria-hidden="true">↧</span><strong>${escapeHtml(attachment.name)}</strong><small>${formatAttachmentSize(attachment.size)}</small>
+                <li><button class="attachment-open" type="button" data-action="open-ticket-attachment" data-ticket-id="${escapeHtml(ticket.id)}" data-comment-id="${escapeHtml(comment.id)}" data-path="${escapeHtml(attachment.path)}" aria-label="Abrir ${escapeHtml(attachment.name)} en una pestaña nueva" ${attachmentsAvailable ? '' : 'disabled'}>
+                  <span aria-hidden="true">↗</span><strong>${escapeHtml(attachment.name)}</strong><small>${formatAttachmentSize(attachment.size)}</small>
                 </button></li>`).join('')}</ul>` : ''}
             </article>`).join('') : '<p class="ticket-chat-empty">Aún no hay mensajes. Inicia la conversación.</p>'}
         </div>

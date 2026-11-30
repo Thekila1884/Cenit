@@ -34,6 +34,8 @@ export interface Ticket {
   createdBy: string;
   createdByName: string;
   assignedTo: string | null;
+  assignedToIds?: string[];
+  assignedTeamIds?: string[];
   createdAt: Timestamp | null;
   dueDate: string;
   updatedAt: Timestamp | null;
@@ -51,6 +53,19 @@ export interface TicketCategoryOption {
 }
 
 export type TicketCategoryMap = Record<string, Record<string, string[]>>;
+
+export interface TicketTeam {
+  id: string;
+  name: string;
+  memberIds: string[];
+}
+
+export interface TicketRoutingRule {
+  teamIds: string[];
+  userIds: string[];
+}
+
+export type TicketRoutingMap = Record<string, Record<string, Record<string, TicketRoutingRule>>>;
 
 export interface TicketComment {
   id: string;

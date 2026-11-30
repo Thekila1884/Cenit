@@ -93,12 +93,54 @@ service cloud.firestore {
           ];
     }
 
+    function ticketRouteRuleExists() {
+      let settingsPath = /databases/$(database)/documents/companySettings/$(request.auth.token.companyId);
+      let settings = exists(settingsPath) ? get(settingsPath).data : {};
+      let routing = settings.ticketRouting is map ? settings.ticketRouting : {};
+      let category = request.resource.data.category;
+      let categoryType = request.resource.data.categoryType;
+      let issue = request.resource.data.issue;
+      return routing is map
+        && routing.keys().hasAny([category])
+        && routing[category] is map
+        && routing[category].keys().hasAny([categoryType])
+        && routing[category][categoryType] is map
+        && routing[category][categoryType].keys().hasAny([issue])
+        && routing[category][categoryType][issue] is map;
+    }
+
+    function validTicketAssignment() {
+      let settingsPath = /databases/$(database)/documents/companySettings/$(request.auth.token.companyId);
+      let settings = exists(settingsPath) ? get(settingsPath).data : {};
+      let routing = settings.ticketRouting is map ? settings.ticketRouting : {};
+      let teams = settings.ticketTeams is map ? settings.ticketTeams : {};
+      let supportUserIds = settings.supportUserIds is list ? settings.supportUserIds : [];
+      let routeExists = ticketRouteRuleExists();
+      let route = routeExists
+        ? routing[request.resource.data.category][request.resource.data.categoryType][request.resource.data.issue]
+        : {};
+      let assignedToIds = request.resource.data.assignedToIds;
+      let assignedTeamIds = request.resource.data.assignedTeamIds;
+      return assignedToIds is list
+        && assignedToIds.size() <= 20
+        && assignedTeamIds is list
+        && assignedTeamIds.size() <= 20
+        && request.resource.data.assignedTo
+          == (assignedToIds.size() > 0 ? assignedToIds[0] : null)
+        && assignedToIds.hasOnly(supportUserIds)
+        && assignedTeamIds.hasOnly(teams.keys())
+        && (routeExists
+          ? assignedToIds == route.userIds && assignedTeamIds == route.teamIds
+          : assignedToIds.size() == 0 && assignedTeamIds.size() == 0);
+    }
+
     function validTicket() {
       return request.resource.data.keys().hasOnly([
           'companyId', 'title', 'description', 'category', 'categoryType', 'issue',
-          'priority', 'status', 'createdBy', 'createdByName', 'assignedTo', 'createdAt',
-          'dueDate', 'updatedAt', 'closedAt'
+          'priority', 'status', 'createdBy', 'createdByName', 'assignedTo', 'assignedToIds',
+          'assignedTeamIds', 'createdAt', 'dueDate', 'updatedAt', 'closedAt'
         ])
+        && request.resource.data.keys().hasAll(['assignedToIds', 'assignedTeamIds'])
         && request.resource.data.companyId == request.auth.token.companyId
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0
@@ -114,7 +156,7 @@ service cloud.firestore {
           == request.auth.token.companyId
         && request.resource.data.createdByName
           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
-        && request.resource.data.assignedTo == null
+        && validTicketAssignment()
         && request.resource.data.closedAt == null
         && request.resource.data.dueDate is string
         && request.resource.data.dueDate.size() == 10
@@ -125,11 +167,37 @@ service cloud.firestore {
     }
 
     function validAssignee() {
-      return request.resource.data.assignedTo == null
-        || (exists(/databases/$(database)/documents/users/$(request.resource.data.assignedTo))
-          && get(/databases/$(database)/documents/users/$(request.resource.data.assignedTo)).data.active == true
-          && get(/databases/$(database)/documents/users/$(request.resource.data.assignedTo)).data.role in ['admin', 'agent']
-          && get(/databases/$(database)/documents/users/$(request.resource.data.assignedTo)).data.companyId
+      let changed = request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['assignedTo', 'assignedToIds', 'assignedTeamIds']);
+      let settingsPath = /databases/$(database)/documents/companySettings/$(request.auth.token.companyId);
+      let settings = exists(settingsPath) ? get(settingsPath).data : {};
+      let configuredUsers = settings.supportUserIds is list ? settings.supportUserIds : [];
+      let configuredTeams = settings.ticketTeams is map ? settings.ticketTeams.keys() : [];
+      let assignedToIds = request.resource.data.keys().hasAny(['assignedToIds'])
+        ? request.resource.data.assignedToIds
+        : (request.resource.data.assignedTo == null ? [] : [request.resource.data.assignedTo]);
+      let assignedTeamIds = request.resource.data.keys().hasAny(['assignedTeamIds'])
+        ? request.resource.data.assignedTeamIds
+        : [];
+      return !changed
+        || (assignedToIds is list
+          && assignedToIds.size() <= 20
+          && assignedTeamIds is list
+          && assignedTeamIds.size() <= 20
+          && request.resource.data.assignedTo
+            == (assignedToIds.size() > 0 ? assignedToIds[0] : null)
+          && (settings.supportUserIds is list
+            ? assignedToIds.hasOnly(configuredUsers)
+            : assignedToIds.size() <= 1 && validLegacyAssignee(request.resource.data.assignedTo))
+          && assignedTeamIds.hasOnly(configuredTeams));
+    }
+
+    function validLegacyAssignee(assignedTo) {
+      return assignedTo == null
+        || (exists(/databases/$(database)/documents/users/$(assignedTo))
+          && get(/databases/$(database)/documents/users/$(assignedTo)).data.active == true
+          && get(/databases/$(database)/documents/users/$(assignedTo)).data.role in ['admin', 'agent']
+          && get(/databases/$(database)/documents/users/$(assignedTo)).data.companyId
             == request.auth.token.companyId);
     }
 
@@ -171,11 +239,22 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if administrator()
         && request.auth.token.companyId == companyId
-        && request.resource.data.keys().hasOnly(['companyId', 'ticketCategories', 'updatedAt'])
+        && request.resource.data.keys().hasOnly([
+          'companyId', 'ticketCategories', 'ticketTeams', 'ticketRouting', 'supportUserIds', 'updatedAt'
+        ])
         && request.resource.data.companyId == companyId
         && request.resource.data.ticketCategories is map
         && request.resource.data.ticketCategories.keys().size() > 0
         && request.resource.data.ticketCategories.keys().size() <= 30
+        && (!request.resource.data.keys().hasAny(['ticketTeams'])
+          || (request.resource.data.ticketTeams is map
+            && request.resource.data.ticketTeams.keys().size() <= 30))
+        && (!request.resource.data.keys().hasAny(['ticketRouting'])
+          || (request.resource.data.ticketRouting is map
+            && request.resource.data.ticketRouting.keys().size() <= 30))
+        && (!request.resource.data.keys().hasAny(['supportUserIds'])
+          || (request.resource.data.supportUserIds is list
+            && request.resource.data.supportUserIds.size() <= 200))
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
@@ -193,7 +272,8 @@ service cloud.firestore {
       allow update: if tenantStaff(resource.data.companyId)
         && request.resource.data.companyId == resource.data.companyId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status', 'priority', 'assignedTo', 'updatedAt', 'closedAt'
+          'status', 'priority', 'assignedTo', 'assignedToIds', 'assignedTeamIds',
+          'updatedAt', 'closedAt'
         ])
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['closedAt'])
           || request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']))

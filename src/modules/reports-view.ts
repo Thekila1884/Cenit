@@ -1,5 +1,13 @@
 import { escapeHtml } from './escape-html';
-import { STATUS_LABELS, type ErrorReport, type Ticket, type TicketStatus, type UserProfile } from '../types';
+import {
+  STATUS_LABELS,
+  type ErrorReport,
+  type Ticket,
+  type TicketStatus,
+  type TicketTeam,
+  type UserProfile,
+} from '../types';
+import { ticketAssigneeIds, ticketAssignedTeamIds } from './ticket-flow';
 
 export function renderErrorReportDialog(email: string, route: string, companyId: string, companyIdReadOnly = false) {
   return `
@@ -57,7 +65,7 @@ function countBy<T>(items: T[], getKey: (item: T) => string): Map<string, number
   return counts;
 }
 
-export function renderSystemReports(tickets: Ticket[], users: UserProfile[]) {
+export function renderSystemReports(tickets: Ticket[], users: UserProfile[], teams: TicketTeam[] = []) {
   const statusCounts: Record<TicketStatus, number> = {
     abierto: 0,
     progreso: 0,
@@ -102,7 +110,8 @@ export function renderSystemReports(tickets: Ticket[], users: UserProfile[]) {
   const dayKey = today.toISOString().slice(0, 10);
   const overdueCount = tickets.filter((ticket) => openStatuses.has(ticket.status)
     && ticket.dueDate && ticket.dueDate < dayKey).length;
-  const unassignedCount = tickets.filter((ticket) => openStatuses.has(ticket.status) && !ticket.assignedTo).length;
+  const unassignedCount = tickets.filter((ticket) => openStatuses.has(ticket.status)
+    && ticketAssigneeIds(ticket, teams).length === 0).length;
 
   const statusTotal = Math.max(tickets.length, 1);
   const statusSegments = [
@@ -126,7 +135,7 @@ export function renderSystemReports(tickets: Ticket[], users: UserProfile[]) {
   const agents = users
     .filter((user) => user.active && (user.role === 'agent' || user.role === 'admin'))
     .map((user) => {
-      const assigned = tickets.filter((ticket) => ticket.assignedTo === user.uid);
+      const assigned = tickets.filter((ticket) => ticketAssigneeIds(ticket, teams).includes(user.uid));
       return {
         user,
         assignedCount: assigned.length,
@@ -207,16 +216,21 @@ export function renderSystemReports(tickets: Ticket[], users: UserProfile[]) {
     </div>`;
 }
 
-export function buildReportsCsv(tickets: Ticket[]) {
+export function buildReportsCsv(tickets: Ticket[], users: UserProfile[] = [], teams: TicketTeam[] = []) {
   const rows = [
-    ['ID', 'Título', 'Categoría', 'Prioridad', 'Estado', 'Asignado a', 'Fecha límite', 'Creado'],
+    ['ID', 'Título', 'Categoría', 'Prioridad', 'Estado', 'Responsables', 'Fecha límite', 'Creado'],
     ...tickets.map((ticket) => [
       ticket.id,
       ticket.title,
       ticket.category,
       ticket.priority,
       STATUS_LABELS[ticket.status],
-      ticket.assignedTo ?? '',
+      [
+        ...teams.filter((team) => ticketAssignedTeamIds(ticket).includes(team.id)).map((team) => `Equipo: ${team.name}`),
+        ...ticketAssigneeIds(ticket, teams)
+          .map((id) => users.find((user) => user.uid === id)?.name)
+          .filter((name): name is string => Boolean(name)),
+      ].join('; '),
       ticket.dueDate,
       ticketDate(ticket)?.toISOString() ?? '',
     ]),
