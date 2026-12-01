@@ -386,6 +386,33 @@ service cloud.firestore {
         && (attachments.size() < 5 || validAttachment(attachments[4], ticketId));
     }
 
+    function validErrorReportAttachment(attachment, companyId, reportId) {
+      return attachment is map
+        && attachment.keys().hasOnly(['path', 'name', 'contentType', 'size'])
+        && attachment.keys().hasAll(['path', 'name', 'contentType', 'size'])
+        && attachment.path is string
+        && attachment.path.matches('^error-report-attachments/'
+          + companyId + '/' + reportId + '/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{1,128}$')
+        && attachment.name is string
+        && attachment.name.size() > 0
+        && attachment.name.size() <= 255
+        && attachment.contentType is string
+        && attachment.contentType.matches('^(image/(jpeg|png|gif|webp)|video/(mp4|webm|quicktime)|application/pdf|text/(plain|csv)|application/(rtf|msword|vnd\\.ms-excel|vnd\\.ms-powerpoint|vnd\\.openxmlformats-officedocument\\.(wordprocessingml\\.document|spreadsheetml\\.sheet|presentationml\\.presentation)|vnd\\.oasis\\.opendocument\\.(text|spreadsheet|presentation)))$')
+        && attachment.size is int
+        && attachment.size > 0
+        && attachment.size <= 20971520;
+    }
+
+    function validErrorReportAttachmentList(attachments, companyId, reportId) {
+      return attachments is list
+        && attachments.size() <= 5
+        && (attachments.size() < 1 || validErrorReportAttachment(attachments[0], companyId, reportId))
+        && (attachments.size() < 2 || validErrorReportAttachment(attachments[1], companyId, reportId))
+        && (attachments.size() < 3 || validErrorReportAttachment(attachments[2], companyId, reportId))
+        && (attachments.size() < 4 || validErrorReportAttachment(attachments[3], companyId, reportId))
+        && (attachments.size() < 5 || validErrorReportAttachment(attachments[4], companyId, reportId));
+    }
+
     match /companies/{companyId} {
       allow get: if tenantMember(companyId);
       allow list, create, update, delete: if false;
@@ -580,11 +607,20 @@ service cloud.firestore {
       allow update: if administrator()
         && resource.data.companyId == request.auth.token.companyId
         && request.resource.data.companyId == resource.data.companyId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewStatus', 'solution'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewStatus', 'solution', 'attachments'])
         && request.resource.data.reviewStatus in ['pending', 'reviewed']
         && (!request.resource.data.keys().hasAny(['solution'])
           || (request.resource.data.solution is string
-            && request.resource.data.solution.size() <= 2000));
+            && request.resource.data.solution.size() <= 2000))
+        && (!request.resource.data.keys().hasAny(['attachments'])
+          ? !resource.data.keys().hasAny(['attachments'])
+          : validErrorReportAttachmentList(
+              request.resource.data.attachments,
+              resource.data.companyId,
+              reportId,
+            )
+            && (!resource.data.keys().hasAny(['attachments'])
+              || request.resource.data.attachments.hasAll(resource.data.attachments)));
       allow create, delete: if false;
     }
 

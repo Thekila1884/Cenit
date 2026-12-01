@@ -84,6 +84,11 @@ import {
   validateTicketAttachments,
 } from './modules/ticket-attachments';
 import {
+  errorReportAttachmentPath,
+  isErrorReportAttachment,
+  validateErrorReportAttachments,
+} from './modules/error-report-attachments';
+import {
   isSupportUser,
   parseTicketRouting,
   parseTicketTeams,
@@ -411,6 +416,40 @@ async function postInventoryAttachmentApi(payload: Record<string, unknown>): Pro
   return result;
 }
 
+async function postErrorReportAttachmentApi(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (!currentUser) throw new Error('Inicia sesión para continuar.');
+  let response: Response;
+  try {
+    response = await fetch('/api/error-report-attachments', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${await currentUser.getIdToken()}`,
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error('No se pudo contactar el servicio de archivos. Verifica que la API esté desplegada y que un bloqueador del navegador no haya detenido la solicitud.');
+    }
+    throw error;
+  }
+
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error('El servicio de archivos respondió en un formato inesperado.');
+  }
+  if (!response.ok) {
+    throw new Error(isRecord(result) && typeof result.error === 'string'
+      ? result.error
+      : 'No se pudo completar la operación del archivo.');
+  }
+  if (!isRecord(result)) throw new Error('El servicio de archivos respondió en un formato inesperado.');
+  return result;
+}
+
 async function uploadInventoryAttachments(
   assetId: string,
   kind: 'reports' | 'history',
@@ -649,6 +688,7 @@ async function loadReports() {
         || typeof entry.companyName !== 'string'
         || typeof entry.description !== 'string'
         || typeof entry.solution !== 'string'
+        || !Array.isArray(entry.attachments)
         || (entry.reporterEmail !== null && typeof entry.reporterEmail !== 'string')
         || (entry.reporterUid !== null && typeof entry.reporterUid !== 'string')
         || typeof entry.route !== 'string'
@@ -657,12 +697,24 @@ async function loadReports() {
         || (entry.reviewStatus !== 'pending' && entry.reviewStatus !== 'reviewed')) {
         throw new Error('La lista de reportes de errores contiene datos no válidos.');
       }
+      const attachments = entry.attachments.map((attachment) => {
+        if (!isErrorReportAttachment(attachment)) {
+          throw new Error('La lista de adjuntos de un reporte contiene datos no válidos.');
+        }
+        return {
+          path: attachment.path,
+          name: attachment.name,
+          contentType: attachment.contentType,
+          size: attachment.size,
+        };
+      });
       return {
         id: entry.id,
         companyId: entry.companyId,
         companyName: entry.companyName,
         description: entry.description,
         solution: entry.solution,
+        attachments,
         reporterEmail: entry.reporterEmail,
         reporterUid: entry.reporterUid,
         route: entry.route,
@@ -864,7 +916,7 @@ function renderApp() {
               : renderErrorReports(reports, (report) => report.createdAt?.toDate().toLocaleString('es', {
                 dateStyle: 'medium',
                 timeStyle: 'short',
-              }) ?? 'Recibido recientemente', isPlatformAdmin(), errorReportsView)
+              }) ?? 'Recibido recientemente', isPlatformAdmin(), errorReportsView, Boolean(supabaseStorage && supabaseStorageBucket))
             : `
             <div class="toolbar">
               <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Buscar solicitudes..." value="${escapeHtml(search)}"></label>
@@ -2272,6 +2324,41 @@ async function accessInventoryAttachment(button: HTMLButtonElement, download: bo
   }
 }
 
+async function accessErrorReportAttachment(button: HTMLButtonElement, download: boolean) {
+  const reportId = button.dataset.reportId;
+  const path = button.dataset.path;
+  if (!reportId || !path) return showToast('No se pudo identificar el archivo adjunto.');
+  const viewer = download ? null : window.open('about:blank', '_blank');
+  if (!download && !viewer) return showToast('Permite las ventanas emergentes para abrir el archivo.');
+  if (viewer) viewer.opener = null;
+  button.disabled = true;
+  try {
+    const result = await postErrorReportAttachmentApi({
+      action: 'create-download',
+      reportId,
+      path,
+      download,
+    });
+    if (typeof result.signedUrl !== 'string') throw new Error('Supabase no preparó el archivo.');
+    if (download) {
+      const link = document.createElement('a');
+      link.href = result.signedUrl;
+      link.download = button.dataset.name ?? '';
+      link.rel = 'noopener';
+      document.body.append(link);
+      link.click();
+      link.remove();
+    } else if (viewer) {
+      viewer.location.href = result.signedUrl;
+    }
+  } catch (error) {
+    viewer?.close();
+    showToast(errorText(error));
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function updateTicketField(select: HTMLSelectElement) {
   const ticket = tickets.find((item) => item.id === select.dataset.id);
   const field = select.dataset.ticketField;
@@ -2382,6 +2469,99 @@ async function updateReportSolution(form: HTMLFormElement) {
   }
 }
 
+async function uploadErrorReportAttachments(form: HTMLFormElement) {
+  const reportId = form.dataset.id;
+  const report = reports.find((item) => item.id === reportId);
+  const input = form.querySelector<HTMLInputElement>('[name="errorReportAttachments"]');
+  const files = Array.from(input?.files ?? []);
+  if (!report || !reportId || !currentUser || !profile) {
+    return showToast('No se pudo identificar el reporte o tu sesión.');
+  }
+  if (!supabaseStorage || !supabaseStorageBucket) {
+    return showToast('Los adjuntos no están configurados. Define las variables de Supabase Storage.');
+  }
+  if (!files.length) return showToast('Selecciona al menos un archivo para adjuntar.');
+  const validationError = validateErrorReportAttachments(files, report.attachments?.length ?? 0);
+  if (validationError) return showToast(validationError);
+
+  const batchId = window.crypto.randomUUID();
+  const uploadedPaths: string[] = [];
+  let attachmentsSaved = false;
+  setBusy(true);
+  if (input) input.disabled = true;
+  try {
+    const contentTypes = files.map(ticketAttachmentContentType);
+    if (contentTypes.some((contentType) => !contentType)) {
+      throw new Error('Uno de los archivos tiene un tipo no permitido.');
+    }
+    const uploadResult = await postErrorReportAttachmentApi({
+      action: 'create-upload',
+      reportId,
+      batchId,
+      files: files.map((file, index) => ({
+        name: file.name,
+        contentType: contentTypes[index],
+        size: file.size,
+      })),
+    });
+    const uploads = Array.isArray(uploadResult.uploads) ? uploadResult.uploads : [];
+    if (uploads.length !== files.length) {
+      throw new Error('Supabase no preparó todos los archivos para la carga.');
+    }
+
+    const attachments: TicketAttachment[] = [];
+    for (const [index, file] of files.entries()) {
+      const contentType = contentTypes[index];
+      const path = errorReportAttachmentPath(
+        report.companyId,
+        report.id,
+        currentUser.uid,
+        `${batchId}-${index}`,
+      );
+      const upload = uploads[index];
+      if (!contentType || !isRecord(upload) || upload.path !== path || typeof upload.token !== 'string') {
+        throw new Error(`No se pudo validar el archivo ${file.name}.`);
+      }
+      uploadedPaths.push(path);
+      const { error } = await supabaseStorage
+        .from(supabaseStorageBucket)
+        .uploadToSignedUrl(path, upload.token, file, { contentType, upsert: false });
+      if (error) throw error;
+      attachments.push({ path, name: file.name, contentType, size: file.size });
+    }
+
+    await postErrorReportAttachmentApi({
+      action: 'save-attachments',
+      reportId,
+      batchId,
+      attachments,
+    });
+    attachmentsSaved = true;
+    reports = reports.map((item) => item.id === reportId
+      ? { ...item, attachments: [...(item.attachments ?? []), ...attachments] }
+      : item);
+    renderApp();
+    showToast('Archivos adjuntados al reporte.');
+  } catch (error) {
+    if (!attachmentsSaved && uploadedPaths.length) {
+      try {
+        await postErrorReportAttachmentApi({
+          action: 'delete-uploads',
+          reportId,
+          batchId,
+          paths: uploadedPaths,
+        });
+      } catch {
+        console.error('Could not remove error report attachments after upload failure', { reportId });
+      }
+    }
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+    if (input?.isConnected) input.disabled = false;
+  }
+}
+
 root.addEventListener('submit', (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
@@ -2393,6 +2573,7 @@ root.addEventListener('submit', (event) => {
   if (form.id === 'error-report-form') void handleErrorReport(form);
   if (form.id === 'sales-contact-form') void handleSalesContact(form);
   if (form.matches('[data-report-solution-form]')) void updateReportSolution(form);
+  if (form.matches('[data-report-attachments-form]')) void uploadErrorReportAttachments(form);
   if (form.id === 'ticket-form') void handleTicketCreate(form);
   if (form.id === 'ticket-settings-form') void handleTicketSettingsSave(form);
   if (form.id === 'department-settings-form') void handleDepartmentSettingsSave(form);
@@ -2448,6 +2629,28 @@ root.addEventListener('input', (event) => {
 
 root.addEventListener('change', (event) => {
   const target = event.target;
+  if (target instanceof HTMLInputElement && target.name === 'errorReportAttachments') {
+    const files = Array.from(target.files ?? []);
+    const reportId = target.form?.dataset.id;
+    const report = reports.find((item) => item.id === reportId);
+    const preview = target.form?.querySelector<HTMLElement>('.selected-attachments');
+    if (preview) {
+      preview.replaceChildren();
+      const error = validateErrorReportAttachments(files, report?.attachments?.length ?? 0);
+      if (error) {
+        preview.textContent = error;
+        preview.classList.add('attachment-error');
+      } else {
+        preview.classList.remove('attachment-error');
+        files.forEach((file) => {
+          const item = document.createElement('span');
+          item.textContent = `${file.name} (${(file.size / (1024 * 1024)).toFixed(1)} MB)`;
+          preview.append(item);
+        });
+      }
+    }
+    return;
+  }
   if (target instanceof HTMLInputElement
     && ['inventoryReports', 'inventoryImages', 'inventoryHistoryReports'].includes(target.name)) {
     const kind = target.name === 'inventoryReports' ? 'reports' : 'history';
@@ -2636,6 +2839,10 @@ root.addEventListener('click', async (event) => {
     await openInventoryAttachment(button);
   } else if (action === 'inventory-download-attachment') {
     await downloadInventoryAttachment(button);
+  } else if (action === 'error-report-open-attachment') {
+    await accessErrorReportAttachment(button, false);
+  } else if (action === 'error-report-download-attachment') {
+    await accessErrorReportAttachment(button, true);
   } else if (action === 'save-ticket-assignment') {
     await updateTicketAssignment(button);
   } else if (action === 'inventory-new') {

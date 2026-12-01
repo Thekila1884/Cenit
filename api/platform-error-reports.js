@@ -3,12 +3,17 @@ import { HttpError } from '../server/http-error.js';
 import { isSameOrigin } from '../server/request-guards.js';
 import { isValidCompanyId } from '../server/tenant-auth.js';
 import { requirePlatformAdmin } from '../server/platform-auth.js';
+import { isValidErrorReportAttachment } from '../server/error-report-attachments.js';
 
 function serializeReport(snapshot, companyNames) {
   const report = snapshot.data();
+  const attachments = report.attachments ?? [];
   if (!isValidCompanyId(report.companyId)
     || typeof report.description !== 'string'
     || (report.solution !== undefined && (typeof report.solution !== 'string' || report.solution.length > 2000))
+    || !Array.isArray(attachments)
+    || attachments.length > 5
+    || attachments.some((attachment) => !isValidErrorReportAttachment(attachment, report.companyId, snapshot.id))
     || (report.reporterEmail !== null && typeof report.reporterEmail !== 'string')
     || (report.reporterUid !== null && typeof report.reporterUid !== 'string')
     || typeof report.route !== 'string'
@@ -23,6 +28,12 @@ function serializeReport(snapshot, companyNames) {
     companyName: companyNames.get(report.companyId) ?? report.companyId,
     description: report.description,
     solution: report.solution ?? '',
+    attachments: attachments.map(({ path, name, contentType, size }) => ({
+      path,
+      name,
+      contentType,
+      size,
+    })),
     reporterEmail: report.reporterEmail,
     reporterUid: report.reporterUid,
     route: report.route,

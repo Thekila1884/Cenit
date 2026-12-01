@@ -155,6 +155,7 @@ export interface ErrorReport {
   companyName?: string;
   description: string;
   solution?: string;
+  attachments?: TicketAttachment[];
   reporterEmail: string | null;
   reporterUid: string | null;
   route: string;

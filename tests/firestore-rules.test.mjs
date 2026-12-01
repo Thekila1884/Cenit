@@ -185,6 +185,73 @@ test('allows tenant admins to save bounded error report solutions only within th
   await assertFails(updateDoc(doc(agent, 'errorReports/report-1234'), { solution: 'Cambio no autorizado.' }));
 });
 
+test('allows scoped error report image, document, and video attachments', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'errorReports/report-1234'), {
+        companyId: '1234',
+        description: 'Error al abrir la pantalla.',
+        reviewStatus: 'pending',
+      }),
+      setDoc(doc(db, 'errorReports/report-5678'), {
+        companyId: '5678',
+        description: 'Error al abrir la pantalla.',
+        reviewStatus: 'pending',
+      }),
+    ]);
+  });
+
+  const admin = testEnvironment.authenticatedContext('admin-1234', {
+    active: true,
+    role: 'admin',
+    companyId: '1234',
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now(),
+  }).firestore();
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const attachments = [
+    {
+      path: 'error-report-attachments/1234/report-1234/admin-1234/batch-0',
+      name: 'captura.png',
+      contentType: 'image/png',
+      size: 1024,
+    },
+    {
+      path: 'error-report-attachments/1234/report-1234/admin-1234/batch-1',
+      name: 'informe.pdf',
+      contentType: 'application/pdf',
+      size: 2048,
+    },
+    {
+      path: 'error-report-attachments/1234/report-1234/admin-1234/batch-2',
+      name: 'video.mp4',
+      contentType: 'video/mp4',
+      size: 4096,
+    },
+  ];
+
+  await assertSucceeds(updateDoc(doc(admin, 'errorReports/report-1234'), { attachments }));
+  await assertFails(updateDoc(doc(admin, 'errorReports/report-1234'), {
+    attachments: [{ ...attachments[0], contentType: 'application/x-executable' }],
+  }));
+  await assertFails(updateDoc(doc(admin, 'errorReports/report-1234'), {
+    attachments: [{ ...attachments[0], path: 'error-report-attachments/5678/report-1234/admin-1234/batch-0' }],
+  }));
+  await assertFails(updateDoc(doc(admin, 'errorReports/report-1234'), {
+    attachments: Array.from({ length: 6 }, (_, index) => ({
+      ...attachments[0],
+      path: `error-report-attachments/1234/report-1234/admin-1234/batch-${index}`,
+    })),
+  }));
+  await assertFails(updateDoc(doc(admin, 'errorReports/report-5678'), { attachments }));
+  await assertFails(updateDoc(doc(agent, 'errorReports/report-1234'), { attachments }));
+});
+
 test('allows image and video attachments in a ticket conversation', async () => {
   await testEnvironment.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), 'tickets/ticket-123'), {

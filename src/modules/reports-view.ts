@@ -5,9 +5,12 @@ import {
   type Ticket,
   type TicketStatus,
   type TicketTeam,
+  type TicketAttachment,
   type UserProfile,
 } from '../types';
 import { ticketAssigneeIds, ticketAssignedTeamIds } from './ticket-flow';
+import { ERROR_REPORT_ATTACHMENT_ACCEPT, MAX_ERROR_REPORT_ATTACHMENTS } from './error-report-attachments';
+import { formatAttachmentSize } from './ticket-attachments';
 
 export function renderErrorReportDialog(email: string, route: string, companyId: string, companyIdReadOnly = false) {
   return `
@@ -30,7 +33,19 @@ export function renderErrorReports(
   formatDate: (report: ErrorReport) => string,
   platformAdmin = false,
   view: ErrorReportsView = 'all',
+  attachmentsAvailable = true,
 ) {
+  const renderAttachments = (report: ErrorReport) => {
+    const attachments = report.attachments ?? [];
+    if (!attachments.length) return '';
+    return `<ul class="inventory-attachment-list">${attachments.map((attachment: TicketAttachment) => `
+      <li class="inventory-attachment-item">
+        <div class="inventory-attachment-meta"><strong>${escapeHtml(attachment.name)}</strong><small>${formatAttachmentSize(attachment.size)}</small></div>
+        <button class="inventory-attachment-open" type="button" data-action="error-report-open-attachment" data-report-id="${escapeHtml(report.id)}" data-path="${escapeHtml(attachment.path)}" aria-label="Ver ${escapeHtml(attachment.name)}"><span aria-hidden="true">↗</span><span>Ver archivo</span></button>
+        <button class="inventory-attachment-download" type="button" data-action="error-report-download-attachment" data-report-id="${escapeHtml(report.id)}" data-path="${escapeHtml(attachment.path)}" data-name="${escapeHtml(attachment.name)}" aria-label="Descargar ${escapeHtml(attachment.name)}"><span aria-hidden="true">↓</span><span>Descargar</span></button>
+      </li>`).join('')}</ul>`;
+  };
+
   const renderReportCard = (report: ErrorReport, showCompany = false) => {
     const emailLabel = report.emailStatus === 'sent' ? 'Correo enviado'
       : report.emailStatus === 'failed' ? 'Correo no enviado'
@@ -55,6 +70,16 @@ export function renderErrorReports(
           <label>Detalle de solución<textarea name="solution" rows="3" maxlength="2000" placeholder="Describe qué se hizo para resolver el error.">${escapeHtml(report.solution ?? '')}</textarea></label>
           <button class="button secondary" type="submit">Guardar solución</button>
         </form>
+        <section class="report-attachments">
+          <div class="report-attachments-heading"><strong>Archivos adjuntos</strong><small>${report.attachments?.length ?? 0}/${MAX_ERROR_REPORT_ATTACHMENTS} archivos · hasta 20 MB cada uno</small></div>
+          ${renderAttachments(report)}
+          <form class="report-attachments-form" data-report-attachments-form data-id="${escapeHtml(report.id)}">
+            <label class="inventory-file-picker ${attachmentsAvailable ? '' : 'inventory-file-picker-disabled'}"><span aria-hidden="true">＋</span><span>Adjuntar archivos</span><input name="errorReportAttachments" type="file" multiple accept="${ERROR_REPORT_ATTACHMENT_ACCEPT}" ${attachmentsAvailable ? '' : 'disabled'} aria-label="Adjuntar documentos, imágenes o videos al reporte"></label>
+            <div class="selected-attachments" aria-live="polite"></div>
+            <small class="muted">${attachmentsAvailable ? 'Imágenes, documentos y videos. Se guardarán en este reporte de error.' : 'Adjuntos no configurados en este proyecto.'}</small>
+            <button class="button secondary" type="submit" ${attachmentsAvailable ? '' : 'disabled'}>Subir archivos</button>
+          </form>
+        </section>
         <div class="report-footer"><small>Pantalla: ${escapeHtml(report.route || 'No especificada')}</small><button class="button secondary" type="button" data-action="update-report-status" data-id="${escapeHtml(report.id)}" data-status="${nextReviewStatus}">${actionLabel}</button></div>
       </article>`;
   };
