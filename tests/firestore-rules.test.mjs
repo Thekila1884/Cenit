@@ -223,6 +223,12 @@ test('allows scoped inventory reports and history images, and rejects invalid at
     contentType: 'application/pdf',
     size: 1024,
   };
+  const reportVideo = {
+    path: 'inventory-attachments/1234/asset-123/reports/asset-123/agent-1234/batch-1',
+    name: 'inspeccion.mp4',
+    contentType: 'video/mp4',
+    size: 4096,
+  };
 
   await assertSucceeds(setDoc(
     doc(agent, 'companies/1234/inventoryAssets/asset-123'),
@@ -231,6 +237,10 @@ test('allows scoped inventory reports and history images, and rejects invalid at
   await assertSucceeds(updateDoc(
     doc(agent, 'companies/1234/inventoryAssets/asset-123'),
     { attachments: [report], updatedAt: serverTimestamp() },
+  ));
+  await assertSucceeds(updateDoc(
+    doc(agent, 'companies/1234/inventoryAssets/asset-123'),
+    { attachments: [report, reportVideo], updatedAt: serverTimestamp() },
   ));
   await assertFails(updateDoc(
     doc(agent, 'companies/1234/inventoryAssets/asset-123'),

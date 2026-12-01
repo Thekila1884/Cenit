@@ -6,6 +6,7 @@ export const MAX_INVENTORY_ATTACHMENTS = 5;
 export const MAX_INVENTORY_ATTACHMENT_SIZE = 20 * 1024 * 1024;
 export const INVENTORY_REPORT_ACCEPT = [
   '.jpg', '.jpeg', '.png', '.gif', '.webp',
+  '.mp4', '.webm', '.mov',
   '.pdf', '.txt', '.csv', '.rtf',
   '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
   '.odt', '.ods', '.odp',
@@ -22,6 +23,9 @@ const imageContentTypes: Record<string, string> = {
 
 const reportContentTypes: Record<string, string> = {
   ...imageContentTypes,
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
   pdf: 'application/pdf',
   txt: 'text/plain',
   csv: 'text/csv',

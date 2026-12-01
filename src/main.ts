@@ -2169,6 +2169,14 @@ async function openTicketAttachment(button: HTMLButtonElement) {
 }
 
 async function openInventoryAttachment(button: HTMLButtonElement) {
+  await accessInventoryAttachment(button, false);
+}
+
+async function downloadInventoryAttachment(button: HTMLButtonElement) {
+  await accessInventoryAttachment(button, true);
+}
+
+async function accessInventoryAttachment(button: HTMLButtonElement, download: boolean) {
   const assetId = button.dataset.assetId;
   const kind = button.dataset.kind;
   const recordId = button.dataset.recordId;
@@ -2176,9 +2184,9 @@ async function openInventoryAttachment(button: HTMLButtonElement) {
   if (!assetId || (kind !== 'reports' && kind !== 'history') || !recordId || !path) {
     return showToast('No se pudo identificar el archivo del inventario.');
   }
-  const viewer = window.open('about:blank', '_blank');
-  if (!viewer) return showToast('Permite las ventanas emergentes para abrir el archivo.');
-  viewer.opener = null;
+  const viewer = download ? null : window.open('about:blank', '_blank');
+  if (!download && !viewer) return showToast('Permite las ventanas emergentes para abrir el archivo.');
+  if (viewer) viewer.opener = null;
   button.disabled = true;
   try {
     const result = await postInventoryAttachmentApi({
@@ -2187,11 +2195,22 @@ async function openInventoryAttachment(button: HTMLButtonElement) {
       kind,
       recordId,
       path,
+      download,
     });
     if (typeof result.signedUrl !== 'string') throw new Error('Supabase no preparó la vista previa.');
-    viewer.location.href = result.signedUrl;
+    if (download) {
+      const link = document.createElement('a');
+      link.href = result.signedUrl;
+      link.download = button.dataset.name ?? '';
+      link.rel = 'noopener';
+      document.body.append(link);
+      link.click();
+      link.remove();
+    } else if (viewer) {
+      viewer.location.href = result.signedUrl;
+    }
   } catch (error) {
-    viewer.close();
+    viewer?.close();
     showToast(errorText(error));
   } finally {
     button.disabled = false;
@@ -2510,6 +2529,8 @@ root.addEventListener('click', async (event) => {
     await openTicketAttachment(button);
   } else if (action === 'inventory-open-attachment') {
     await openInventoryAttachment(button);
+  } else if (action === 'inventory-download-attachment') {
+    await downloadInventoryAttachment(button);
   } else if (action === 'save-ticket-assignment') {
     await updateTicketAssignment(button);
   } else if (action === 'inventory-new') {

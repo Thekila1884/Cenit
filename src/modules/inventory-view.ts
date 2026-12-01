@@ -389,7 +389,7 @@ export function renderInventoryAssetForm(
       </section>
       <label>Notas<textarea name="notes" rows="3" maxlength="1000" placeholder="Condición, accesorios u otra información">${escapeHtml(asset?.notes ?? '')}</textarea></label>
       <section class="inventory-upload-section">
-        <div><h3>Reportes del equipo</h3><p class="muted">Adjunta informes PDF, hojas de cálculo o documentos. Hasta ${MAX_INVENTORY_ATTACHMENTS} archivos de 20 MB.</p></div>
+        <div><h3>Reportes del equipo</h3><p class="muted">Adjunta informes, documentos o videos. Hasta ${MAX_INVENTORY_ATTACHMENTS} archivos de 20 MB.</p></div>
         <label class="inventory-file-picker ${attachmentsAvailable && (asset?.attachments?.length ?? 0) < MAX_INVENTORY_ATTACHMENTS ? '' : 'inventory-file-picker-disabled'}">
           <span aria-hidden="true">＋</span><span>Adjuntar reportes</span>
           <input name="inventoryReports" type="file" multiple accept="${INVENTORY_REPORT_ACCEPT}" ${attachmentsAvailable && (asset?.attachments?.length ?? 0) < MAX_INVENTORY_ATTACHMENTS ? '' : 'disabled'} aria-label="Adjuntar reportes del equipo">
@@ -491,9 +491,14 @@ function renderInventoryAttachmentButtons(
 ) {
   if (!attachments.length) return '';
   return `<ul class="inventory-attachment-list">${attachments.map((attachment) => `
-    <li><button class="inventory-attachment-open" type="button" data-action="inventory-open-attachment" data-asset-id="${escapeHtml(assetId)}" data-kind="${kind}" data-record-id="${escapeHtml(recordId)}" data-path="${escapeHtml(attachment.path)}">
-      <span aria-hidden="true">${kind === 'history' ? '▧' : '↗'}</span><strong>${escapeHtml(attachment.name)}</strong><small>${formatAttachmentSize(attachment.size)}</small>
-    </button></li>`).join('')}</ul>`;
+    <li class="inventory-attachment-item">
+      <button class="inventory-attachment-open" type="button" data-action="inventory-open-attachment" data-asset-id="${escapeHtml(assetId)}" data-kind="${kind}" data-record-id="${escapeHtml(recordId)}" data-path="${escapeHtml(attachment.path)}">
+        <span aria-hidden="true">${kind === 'history' ? '▧' : '↗'}</span><strong>${escapeHtml(attachment.name)}</strong><small>${formatAttachmentSize(attachment.size)}</small>
+      </button>
+      <button class="inventory-attachment-download" type="button" data-action="inventory-download-attachment" data-asset-id="${escapeHtml(assetId)}" data-kind="${kind}" data-record-id="${escapeHtml(recordId)}" data-path="${escapeHtml(attachment.path)}" data-name="${escapeHtml(attachment.name)}" aria-label="Descargar ${escapeHtml(attachment.name)}">
+        <span aria-hidden="true">↓</span><span>Descargar</span>
+      </button>
+    </li>`).join('')}</ul>`;
 }
 
 export function renderInventoryCategoryHistoryDialog(category: InventoryCategory, history: InventoryHistoryEntry[]) {

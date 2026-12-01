@@ -9,6 +9,9 @@ const maxAttachmentSize = 20 * 1024 * 1024;
 const imageTypes = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 const reportTypes = new Set([
   ...imageTypes,
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
   'application/pdf',
   'text/plain',
   'text/csv',
@@ -159,7 +162,11 @@ async function createDownload(data, user, assetSnapshot, storage) {
     throw new HttpError(403, 'No tienes acceso a este archivo.');
   }
 
-  const { data: signedDownload, error } = await storage.createSignedUrl(path, 60);
+  const { data: signedDownload, error } = await storage.createSignedUrl(
+    path,
+    60,
+    data.download === true ? { download: attachment.name } : undefined,
+  );
   if (error || !signedDownload?.signedUrl) {
     throw new Error(`Supabase no pudo preparar la descarga${error?.statusCode ? ` (${error.statusCode})` : ''}.`);
   }

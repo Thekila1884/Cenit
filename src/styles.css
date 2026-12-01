@@ -293,9 +293,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .inventory-file-picker-disabled input[type="file"] { cursor: not-allowed; }
 .inventory-report-list { display: grid; gap: 10px; }
 .inventory-attachment-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.inventory-attachment-item { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
 .inventory-attachment-open { display: flex; width: 100%; min-width: 0; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: #1b2634; text-align: left; }
 .inventory-attachment-open strong { min-width: 0; flex: 1; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .inventory-attachment-open small { flex: none; color: var(--muted); font-size: 10px; }
+.inventory-attachment-download { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 5px; padding: 0 10px; border: 1px solid #53647b; border-radius: 8px; color: #e3eaf4; background: #293648; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.inventory-attachment-download:hover { border-color: #8294ae; background: #33445b; }
 .inventory-history { display: grid; gap: 12px; }
 .inventory-history ol { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .inventory-history li { position: relative; display: grid; grid-template-columns: 14px 1fr; gap: 10px; padding: 0 0 16px; }
@@ -556,6 +559,12 @@ tbody tr:last-child td { border-bottom: 0; }
   .page-content { padding: 32px 24px; }
   .ticket-row { grid-template-columns: 82px minmax(130px, 1fr) 105px 100px; gap: 10px; }
   .ticket-row .priority-media, .ticket-row .priority-baja, .ticket-row .priority-alta, .ticket-row .priority-critica { display: none; }
+  .modal.inventory-detail-modal { height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); overflow: auto; }
+  .modal.inventory-detail-modal .inventory-detail { height: auto; min-height: 100%; }
+  .inventory-detail-layout { grid-template-columns: minmax(0, 1fr); overflow: visible; }
+  .inventory-detail-main, .inventory-detail-sidebar { min-height: auto; overflow: visible; }
+  .inventory-detail-sidebar { padding: 16px 0 0; border-top: 1px solid var(--line); border-left: 0; }
+  .inventory-attachment-open, .inventory-attachment-download { min-height: 44px; }
 }
 @media (max-width: 650px) {
   .landing-nav { padding: 14px 17px; }
