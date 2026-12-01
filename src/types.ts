@@ -152,7 +152,9 @@ export type InventoryAttachment = TicketAttachment;
 export interface ErrorReport {
   id: string;
   companyId: string;
+  companyName?: string;
   description: string;
+  solution?: string;
   reporterEmail: string | null;
   reporterUid: string | null;
   route: string;

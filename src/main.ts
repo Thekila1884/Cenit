@@ -20,6 +20,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -36,7 +37,13 @@ import {
 import { escapeHtml } from './modules/escape-html';
 import { renderHomeView } from './modules/home-view';
 import { renderCompanies } from './modules/companies-view';
-import { buildReportsCsv, renderErrorReportDialog, renderErrorReports, renderSystemReports } from './modules/reports-view';
+import {
+  buildReportsCsv,
+  renderErrorReportDialog,
+  renderErrorReports,
+  renderSystemReports,
+  type ErrorReportsView,
+} from './modules/reports-view';
 import {
   inventoryAssetIdFromHash,
   inventoryCompanyIdFromHash,
@@ -144,6 +151,7 @@ let tickets: Ticket[] = [];
 let users: UserProfile[] = [];
 let reports: ErrorReport[] = [];
 let reportsLoadError = '';
+let errorReportsView: ErrorReportsView = 'companies';
 let companies: CompanySummary[] = [];
 let companiesLoadError = '';
 let activeView: AuthenticatedRoute = 'mine';
@@ -630,6 +638,41 @@ function startInventoryListeners() {
 
 async function loadReports() {
   if (!isAdmin() || !profile) return;
+  if (isPlatformAdmin() && currentUser) {
+    const idToken = await currentUser.getIdToken();
+    const result = await postVercelApi('/api/platform-error-reports', { action: 'list' }, idToken);
+    if (!Array.isArray(result.reports)) throw new Error('La respuesta de reportes de errores no es válida.');
+    reports = result.reports.map((entry) => {
+      if (!isRecord(entry)
+        || typeof entry.id !== 'string'
+        || typeof entry.companyId !== 'string'
+        || typeof entry.companyName !== 'string'
+        || typeof entry.description !== 'string'
+        || typeof entry.solution !== 'string'
+        || (entry.reporterEmail !== null && typeof entry.reporterEmail !== 'string')
+        || (entry.reporterUid !== null && typeof entry.reporterUid !== 'string')
+        || typeof entry.route !== 'string'
+        || (entry.createdAt !== null && (typeof entry.createdAt !== 'number' || !Number.isFinite(entry.createdAt)))
+        || (entry.emailStatus !== 'sending' && entry.emailStatus !== 'sent' && entry.emailStatus !== 'failed')
+        || (entry.reviewStatus !== 'pending' && entry.reviewStatus !== 'reviewed')) {
+        throw new Error('La lista de reportes de errores contiene datos no válidos.');
+      }
+      return {
+        id: entry.id,
+        companyId: entry.companyId,
+        companyName: entry.companyName,
+        description: entry.description,
+        solution: entry.solution,
+        reporterEmail: entry.reporterEmail,
+        reporterUid: entry.reporterUid,
+        route: entry.route,
+        createdAt: typeof entry.createdAt === 'number' ? Timestamp.fromMillis(entry.createdAt) : null,
+        emailStatus: entry.emailStatus,
+        reviewStatus: entry.reviewStatus,
+      };
+    });
+    return;
+  }
   const result = await getDocs(query(
     collection(db, 'errorReports'),
     where('companyId', '==', profile.companyId),
@@ -746,7 +789,9 @@ function renderApp() {
   const pageDescription = activeView === 'reports'
     ? 'Resumen del desempeño de tu operación en Cenit.'
     : activeView === 'error-reports'
-      ? 'Revisa los errores reportados por el equipo.'
+      ? isPlatformAdmin()
+        ? 'Consulta los errores agrupados por empresa o revisa todos los errores recibidos.'
+        : 'Revisa los errores reportados por el equipo.'
     : activeView === 'companies'
       ? 'Crea empresas y administra su suscripción y acceso.'
     : activeView === 'settings'
@@ -819,7 +864,7 @@ function renderApp() {
               : renderErrorReports(reports, (report) => report.createdAt?.toDate().toLocaleString('es', {
                 dateStyle: 'medium',
                 timeStyle: 'short',
-              }) ?? 'Recibido recientemente')
+              }) ?? 'Recibido recientemente', isPlatformAdmin(), errorReportsView)
             : `
             <div class="toolbar">
               <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Buscar solicitudes..." value="${escapeHtml(search)}"></label>
@@ -2292,12 +2337,48 @@ async function updateReportStatus(button: HTMLButtonElement) {
   const status = button.dataset.status;
   if (!id || !isAdmin() || (status !== 'pending' && status !== 'reviewed')) return;
   try {
-    await updateDoc(doc(db, 'errorReports', id), { reviewStatus: status });
+    if (isPlatformAdmin() && currentUser) {
+      const idToken = await currentUser.getIdToken();
+      await postVercelApi('/api/platform-error-reports', {
+        action: 'review',
+        reportId: id,
+        reviewStatus: status,
+      }, idToken);
+    } else {
+      await updateDoc(doc(db, 'errorReports', id), { reviewStatus: status });
+    }
     reports = reports.map((report) => report.id === id ? { ...report, reviewStatus: status } : report);
     renderApp();
     showToast(status === 'reviewed' ? 'Reporte marcado como revisado.' : 'Reporte reabierto.');
   } catch (error) {
     showToast(errorText(error));
+  }
+}
+
+async function updateReportSolution(form: HTMLFormElement) {
+  const id = form.dataset.id;
+  const solution = String(new FormData(form).get('solution') ?? '').trim();
+  if (!id || !isAdmin()) return showToast('No tienes permiso para guardar esta solución.');
+  if (solution.length > 2000) return showToast('La solución no puede superar los 2000 caracteres.');
+  const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (button) button.disabled = true;
+  try {
+    if (isPlatformAdmin() && currentUser) {
+      const idToken = await currentUser.getIdToken();
+      await postVercelApi('/api/platform-error-reports', {
+        action: 'solution',
+        reportId: id,
+        solution,
+      }, idToken);
+    } else {
+      await updateDoc(doc(db, 'errorReports', id), { solution });
+    }
+    reports = reports.map((report) => report.id === id ? { ...report, solution } : report);
+    renderApp();
+    showToast('Detalle de solución guardado.');
+  } catch (error) {
+    showToast(errorText(error));
+    if (button) button.disabled = false;
   }
 }
 
@@ -2311,6 +2392,7 @@ root.addEventListener('submit', (event) => {
   if (form.id === 'admin-mfa-enroll-form') void handleAdminMfaEnroll(form);
   if (form.id === 'error-report-form') void handleErrorReport(form);
   if (form.id === 'sales-contact-form') void handleSalesContact(form);
+  if (form.matches('[data-report-solution-form]')) void updateReportSolution(form);
   if (form.id === 'ticket-form') void handleTicketCreate(form);
   if (form.id === 'ticket-settings-form') void handleTicketSettingsSave(form);
   if (form.id === 'department-settings-form') void handleDepartmentSettingsSave(form);
@@ -2517,6 +2599,13 @@ root.addEventListener('click', async (event) => {
     else showToast('No se pudo identificar el plan seleccionado.');
   } else if (action === 'update-report-status') {
     await updateReportStatus(button);
+  } else if (action === 'error-reports-view') {
+    const view = button.dataset.view;
+    if (!isPlatformAdmin() || (view !== 'companies' && view !== 'all')) {
+      return showToast('No tienes permiso para cambiar esta vista.');
+    }
+    errorReportsView = view;
+    renderApp();
   } else if (action === 'export-reports') {
     const csv = buildReportsCsv(tickets, users, ticketTeams);
     const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8' });

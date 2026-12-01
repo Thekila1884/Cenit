@@ -580,8 +580,11 @@ service cloud.firestore {
       allow update: if administrator()
         && resource.data.companyId == request.auth.token.companyId
         && request.resource.data.companyId == resource.data.companyId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewStatus'])
-        && request.resource.data.reviewStatus in ['pending', 'reviewed'];
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewStatus', 'solution'])
+        && request.resource.data.reviewStatus in ['pending', 'reviewed']
+        && (!request.resource.data.keys().hasAny(['solution'])
+          || (request.resource.data.solution is string
+            && request.resource.data.solution.size() <= 2000));
       allow create, delete: if false;
     }
 

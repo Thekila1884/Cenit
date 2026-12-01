@@ -146,6 +146,45 @@ test('rejects department catalog changes by non-admin tenant members', async () 
   }, { merge: true }));
 });
 
+test('allows tenant admins to save bounded error report solutions only within their company', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'errorReports/report-1234'), {
+        companyId: '1234',
+        description: 'Error al abrir la pantalla.',
+        reviewStatus: 'pending',
+      }),
+      setDoc(doc(db, 'errorReports/report-5678'), {
+        companyId: '5678',
+        description: 'Error al abrir la pantalla.',
+        reviewStatus: 'pending',
+      }),
+    ]);
+  });
+
+  const admin = testEnvironment.authenticatedContext('admin-1234', {
+    active: true,
+    role: 'admin',
+    companyId: '1234',
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now(),
+  }).firestore();
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+
+  await assertSucceeds(updateDoc(doc(admin, 'errorReports/report-1234'), {
+    solution: 'Se corrigió la configuración del servicio y se validó el acceso.',
+  }));
+  await assertSucceeds(updateDoc(doc(admin, 'errorReports/report-1234'), { reviewStatus: 'reviewed' }));
+  await assertFails(updateDoc(doc(admin, 'errorReports/report-1234'), { solution: 's'.repeat(2001) }));
+  await assertFails(updateDoc(doc(admin, 'errorReports/report-5678'), { solution: 'Cambio no autorizado.' }));
+  await assertFails(updateDoc(doc(agent, 'errorReports/report-1234'), { solution: 'Cambio no autorizado.' }));
+});
+
 test('allows image and video attachments in a ticket conversation', async () => {
   await testEnvironment.withSecurityRulesDisabled(async (context) => {
     await setDoc(doc(context.firestore(), 'tickets/ticket-123'), {

@@ -505,8 +505,9 @@ function renderInventoryAttachmentButtons(
   if (!attachments.length) return '';
   return `<ul class="inventory-attachment-list">${attachments.map((attachment) => `
     <li class="inventory-attachment-item">
-      <button class="inventory-attachment-open" type="button" data-action="inventory-open-attachment" data-asset-id="${escapeHtml(assetId)}" data-kind="${kind}" data-record-id="${escapeHtml(recordId)}" data-path="${escapeHtml(attachment.path)}">
-        <span aria-hidden="true">${kind === 'history' ? '▧' : '↗'}</span><strong>${escapeHtml(attachment.name)}</strong><small>${formatAttachmentSize(attachment.size)}</small>
+      <div class="inventory-attachment-meta"><strong>${escapeHtml(attachment.name)}</strong><small>${formatAttachmentSize(attachment.size)}</small></div>
+      <button class="inventory-attachment-open" type="button" data-action="inventory-open-attachment" data-asset-id="${escapeHtml(assetId)}" data-kind="${kind}" data-record-id="${escapeHtml(recordId)}" data-path="${escapeHtml(attachment.path)}" aria-label="Ver ${escapeHtml(attachment.name)}">
+        <span aria-hidden="true">${kind === 'history' ? '▧' : '↗'}</span><span>Ver archivo</span>
       </button>
       <button class="inventory-attachment-download" type="button" data-action="inventory-download-attachment" data-asset-id="${escapeHtml(assetId)}" data-kind="${kind}" data-record-id="${escapeHtml(recordId)}" data-path="${escapeHtml(attachment.path)}" data-name="${escapeHtml(attachment.name)}" aria-label="Descargar ${escapeHtml(attachment.name)}">
         <span aria-hidden="true">↓</span><span>Descargar</span>

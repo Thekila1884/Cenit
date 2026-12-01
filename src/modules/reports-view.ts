@@ -23,12 +23,15 @@ export function renderErrorReportDialog(email: string, route: string, companyId:
     </form>`;
 }
 
-export function renderErrorReports(reports: ErrorReport[], formatDate: (report: ErrorReport) => string) {
-  if (!reports.length) {
-    return '<div class="empty-state"><h2>Sin reportes de errores todavía</h2><p>Los nuevos reportes aparecerán aquí.</p></div>';
-  }
+export type ErrorReportsView = 'companies' | 'all';
 
-  return `<div class="reports-list">${reports.map((report) => {
+export function renderErrorReports(
+  reports: ErrorReport[],
+  formatDate: (report: ErrorReport) => string,
+  platformAdmin = false,
+  view: ErrorReportsView = 'all',
+) {
+  const renderReportCard = (report: ErrorReport, showCompany = false) => {
     const emailLabel = report.emailStatus === 'sent' ? 'Correo enviado'
       : report.emailStatus === 'failed' ? 'Correo no enviado'
         : 'Enviando correo';
@@ -39,16 +42,57 @@ export function renderErrorReports(reports: ErrorReport[], formatDate: (report: 
     const reviewClass = report.reviewStatus === 'reviewed' ? 'status-resuelto' : 'status-abierto';
     const nextReviewStatus = report.reviewStatus === 'reviewed' ? 'pending' : 'reviewed';
     const actionLabel = report.reviewStatus === 'reviewed' ? 'Reabrir' : 'Marcar revisado';
+    const companyLabel = report.companyName || `Empresa ${report.companyId}`;
     return `
       <article class="report-card">
         <div class="report-heading">
           <div><strong>${escapeHtml(report.reporterEmail || 'Reporte anónimo')}</strong><time>${escapeHtml(formatDate(report))}</time></div>
-          <div class="report-badges"><span class="badge ${emailClass}">${emailLabel}</span><span class="badge ${reviewClass}">${reviewLabel}</span></div>
+          <div class="report-badges">${showCompany ? `<span class="badge report-company-badge">${escapeHtml(companyLabel)}</span>` : ''}<span class="badge ${emailClass}">${emailLabel}</span><span class="badge ${reviewClass}">${reviewLabel}</span></div>
         </div>
         <p class="report-description">${escapeHtml(report.description)}</p>
+        ${report.solution ? `<div class="report-solution-saved"><strong>Solución registrada</strong><p>${escapeHtml(report.solution)}</p></div>` : ''}
+        <form class="report-solution-form" data-report-solution-form data-id="${escapeHtml(report.id)}">
+          <label>Detalle de solución<textarea name="solution" rows="3" maxlength="2000" placeholder="Describe qué se hizo para resolver el error.">${escapeHtml(report.solution ?? '')}</textarea></label>
+          <button class="button secondary" type="submit">Guardar solución</button>
+        </form>
         <div class="report-footer"><small>Pantalla: ${escapeHtml(report.route || 'No especificada')}</small><button class="button secondary" type="button" data-action="update-report-status" data-id="${escapeHtml(report.id)}" data-status="${nextReviewStatus}">${actionLabel}</button></div>
       </article>`;
-  }).join('')}</div>`;
+  };
+
+  const emptyState = '<div class="empty-state"><h2>Sin reportes de errores todavía</h2><p>Los nuevos reportes aparecerán aquí.</p></div>';
+  if (!platformAdmin) {
+    return reports.length
+      ? `<div class="reports-list">${reports.map((report) => renderReportCard(report)).join('')}</div>`
+      : emptyState;
+  }
+
+  let content = emptyState;
+  if (reports.length && view === 'companies') {
+    const groups = new Map<string, ErrorReport[]>();
+    reports.forEach((report) => {
+      const group = groups.get(report.companyId) ?? [];
+      group.push(report);
+      groups.set(report.companyId, group);
+    });
+    content = `<div class="report-company-list">${[...groups.entries()].map(([companyId, companyReports]) => {
+      const companyName = companyReports.find((report) => report.companyName)?.companyName || `Empresa ${companyId}`;
+      const pendingCount = companyReports.filter((report) => report.reviewStatus !== 'reviewed').length;
+      return `<section class="report-company-group">
+        <div class="report-company-heading"><div><h2>${escapeHtml(companyName)}</h2><small>ID ${escapeHtml(companyId)}</small></div><span class="report-company-count">${companyReports.length} ${companyReports.length === 1 ? 'error' : 'errores'} · ${pendingCount} pendientes</span></div>
+        <div class="reports-list">${companyReports.map((report) => renderReportCard(report)).join('')}</div>
+      </section>`;
+    }).join('')}</div>`;
+  } else if (reports.length) {
+    content = `<div class="reports-list">${reports.map((report) => renderReportCard(report, true)).join('')}</div>`;
+  }
+
+  return `<section class="error-report-views">
+    <div class="error-report-tabs" role="group" aria-label="Vistas de reportes de errores">
+      <button class="error-report-tab ${view === 'companies' ? 'selected' : ''}" type="button" data-action="error-reports-view" data-view="companies" aria-pressed="${view === 'companies'}">Errores por empresa</button>
+      <button class="error-report-tab ${view === 'all' ? 'selected' : ''}" type="button" data-action="error-reports-view" data-view="all" aria-pressed="${view === 'all'}">Todos los errores</button>
+    </div>
+    ${content}
+  </section>`;
 }
 
 function ticketDate(ticket: Ticket): Date | null {
