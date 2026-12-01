@@ -9,6 +9,18 @@ initializeApp();
 const db = getFirestore();
 const roles = ['admin', 'agent', 'user'] as const;
 type Role = (typeof roles)[number];
+const ADMIN_MFA_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+
+function hasRecentAdminMfa(claims: object): boolean {
+  if (!('mfaVerified' in claims) || !('mfaVerifiedAt' in claims)) return false;
+  const now = Date.now();
+  const verifiedAt = claims.mfaVerifiedAt;
+  return claims.mfaVerified === true
+    && typeof verifiedAt === 'number'
+    && Number.isSafeInteger(verifiedAt)
+    && verifiedAt <= now + 30_000
+    && now - verifiedAt < ADMIN_MFA_SESSION_TTL_MS;
+}
 
 function validCompanyId(value: unknown): value is string {
   return typeof value === 'string' && /^(\d{4}|\d{10})$/.test(value);
@@ -30,7 +42,10 @@ async function applyRateLimit(collectionName: string, ipAddress: string) {
 }
 
 export const inviteUser = onCall(async (request) => {
-    if (!request.auth || request.auth.token.active !== true || request.auth.token.role !== 'admin') {
+    if (!request.auth
+      || request.auth.token.active !== true
+      || request.auth.token.role !== 'admin'
+      || !hasRecentAdminMfa(request.auth.token)) {
       throw new HttpsError('permission-denied', 'Solo un administrador activo puede invitar usuarios.');
     }
     const companyId = request.auth.token.companyId;
@@ -58,6 +73,8 @@ export const inviteUser = onCall(async (request) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name || name.length > 120 || department.length > 120 || !roles.includes(role)) {
       throw new HttpsError('invalid-argument', 'Verifica nombre, correo, departamento y rol.');
     }
+
+    await applyRateLimit('inviteUserRateLimits', request.rawRequest.ip || request.auth.uid);
 
     let uid: string | undefined;
     try {
@@ -95,7 +112,9 @@ export const inviteUser = onCall(async (request) => {
 });
 
 export const submitErrorReport = onCall(async (request) => {
-  if (request.auth && request.auth.token.active !== true) {
+  if (request.auth && (request.auth.token.active !== true
+    || !roles.includes(request.auth.token.role as Role)
+    || (request.auth.token.role === 'admin' && !hasRecentAdminMfa(request.auth.token)))) {
     throw new HttpsError('permission-denied', 'La cuenta no está activa.');
   }
 
@@ -126,6 +145,7 @@ export const submitErrorReport = onCall(async (request) => {
     const profileSnapshot = await db.doc(`users/${request.auth.uid}`).get();
     if (!profileSnapshot.exists
       || profileSnapshot.get('active') !== true
+      || profileSnapshot.get('role') !== request.auth.token.role
       || profileSnapshot.get('companyId') !== companyId) {
       throw new HttpsError('permission-denied', 'El reporte no corresponde a la empresa de tu perfil.');
     }

@@ -499,6 +499,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .auth-card .brand { margin-bottom: 42px; padding: 0; }
 .auth-card h1 { font-size: 30px; }
 .auth-card > .muted { margin-bottom: 23px; }
+.mfa-qr { display: block; width: min(240px, 100%); margin: 0 auto; border-radius: 8px; background: white; }
+.mfa-secret { overflow-wrap: anywhere; }
+.mfa-secret code { display: inline-block; margin-top: 6px; padding: 8px; border-radius: 6px; background: #172131; font-size: 13px; letter-spacing: .08em; }
 .form-stack { display: grid; gap: 16px; margin-top: 22px; }
 .form-stack input { width: 100%; min-height: 44px; }
 .wide { width: 100%; margin-top: 4px; }

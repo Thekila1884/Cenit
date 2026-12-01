@@ -1,6 +1,7 @@
 import { getFirebaseAdmin } from '../server/firebase-admin.js';
 import { HttpError } from '../server/http-error.js';
 import { isSameOrigin } from '../server/request-guards.js';
+import { hasRecentAdminMfa } from '../server/admin-mfa.js';
 import { isValidCompanyId } from '../server/tenant-auth.js';
 
 const roles = new Set(['admin', 'agent', 'user']);
@@ -49,9 +50,23 @@ export default async function handler(request, response) {
       throw new HttpError(403, 'La empresa está pausada o eliminada. Contacta a Vendors, S.A.');
     }
 
+    let mfaEnrollmentRequired = false;
+    if (profile.role === 'admin') {
+      const factorSnapshot = await db.doc(`adminMfaFactors/${claims.uid}`).get();
+      const factorEnabled = factorSnapshot.exists && factorSnapshot.get('enabled') === true;
+      if (profile.mfaEnabled === true && !factorEnabled) {
+        throw new HttpError(403, 'La configuración del segundo factor requiere revisión.');
+      }
+      if (factorEnabled && profile.mfaEnabled !== true) {
+        throw new HttpError(403, 'El perfil del administrador requiere revisión de MFA.');
+      }
+      mfaEnrollmentRequired = !factorEnabled;
+    }
+
     const customClaims = userRecord.customClaims ?? {};
-    if (customClaims.role !== profile.role || customClaims.active !== true
-      || customClaims.companyId !== profile.companyId) {
+    const claimsUpdated = customClaims.role !== profile.role || customClaims.active !== true
+      || customClaims.companyId !== profile.companyId;
+    if (claimsUpdated) {
       await auth.setCustomUserClaims(userRecord.uid, {
         ...customClaims,
         role: profile.role,
@@ -59,7 +74,23 @@ export default async function handler(request, response) {
         companyId: profile.companyId,
       });
     }
-    return response.status(200).json({ synced: true });
+    if (mfaEnrollmentRequired) {
+      return response.status(200).json({
+        mfaEnrollmentRequired: true,
+        emailVerified: userRecord.emailVerified,
+      });
+    }
+    if (profile.role === 'admin' && !hasRecentAdminMfa(claims)) {
+      return response.status(200).json({
+        mfaChallengeRequired: true,
+        companyId: profile.companyId,
+      });
+    }
+    return response.status(200).json({
+      synced: true,
+      tokenRefreshRequired: claimsUpdated && profile.role !== 'admin',
+      emailVerified: userRecord.emailVerified,
+    });
   } catch (error) {
     if (error instanceof HttpError) return response.status(error.status).json({ error: error.message });
     console.error('User profile synchronization failed', {

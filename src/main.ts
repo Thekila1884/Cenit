@@ -1,5 +1,15 @@
 import './styles.css';
-import { onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
+import {
+  EmailAuthProvider,
+  onIdTokenChanged,
+  reauthenticateWithCredential,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithCustomToken,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   addDoc,
   collection,
@@ -18,7 +28,12 @@ import {
 } from 'firebase/firestore';
 import { auth, configurationError, db } from './firebase';
 import { supabaseStorage, supabaseStorageBucket } from './supabase';
-import { renderLoginView } from './modules/auth-view';
+import {
+  renderAdminEmailVerificationView,
+  renderAdminMfaEnrollmentView,
+  renderLoginView,
+  renderMfaChallengeView,
+} from './modules/auth-view';
 import { escapeHtml } from './modules/escape-html';
 import { renderHomeView } from './modules/home-view';
 import { renderCompanies } from './modules/companies-view';
@@ -76,6 +91,7 @@ import {
 import {
   renderInviteConfirmation as renderInviteConfirmationView,
   renderInviteDialog,
+  renderUserDepartmentDialog as renderUserDepartmentDialogView,
   renderUsersTable,
 } from './modules/users-view';
 import {
@@ -112,6 +128,7 @@ function defaultTicketCategoryOptions(): TicketCategoryOption[] {
 }
 
 let currentUser: User | null = null;
+let pendingTotpSecret: string | null = null;
 let profile: UserProfile | null = null;
 let tickets: Ticket[] = [];
 let users: UserProfile[] = [];
@@ -149,6 +166,9 @@ let pendingLoginCompanyId = '';
 let search = '';
 let statusFilter: TicketStatus | '' = '';
 let toastTimer = 0;
+let authProcessingGeneration = 0;
+let lastProcessedIdToken = '';
+let mfaSetupInProgress = false;
 
 const today = () => {
   const date = new Date();
@@ -175,6 +195,8 @@ function errorText(error: unknown): string {
   const code = typeof error === 'object' && error && 'code' in error ? String(error.code) : '';
   const messages: Record<string, string> = {
     'auth/invalid-credential': 'Correo o contraseña incorrectos.',
+    'auth/invalid-verification-code': 'El código de autenticación no es válido.',
+    'auth/requires-recent-login': 'Vuelve a ingresar tu contraseña para confirmar esta acción.',
     'auth/too-many-requests': 'Demasiados intentos. Espera un momento e inténtalo de nuevo.',
     'auth/user-disabled': 'Esta cuenta está desactivada. Contacta al administrador.',
     'auth/network-request-failed': 'No se pudo conectar. Revisa tu conexión.',
@@ -284,7 +306,7 @@ function setBusy(value: boolean) {
 }
 
 async function loadProfile(user: User): Promise<UserProfile> {
-  const [token, snapshot] = await Promise.all([user.getIdTokenResult(true), getDoc(doc(db, 'users', user.uid))]);
+  const [token, snapshot] = await Promise.all([user.getIdTokenResult(), getDoc(doc(db, 'users', user.uid))]);
   platformAdminAccess = token.claims.platformAdmin === true;
   if (!snapshot.exists()) throw new Error('Tu cuenta aún no tiene un perfil autorizado. Contacta al administrador.');
   const data = snapshot.data() as UserProfile;
@@ -299,10 +321,9 @@ async function loadProfile(user: User): Promise<UserProfile> {
   return data;
 }
 
-async function syncProfileOnLogin(user: User) {
+async function syncProfileOnLogin(user: User): Promise<Record<string, unknown>> {
   const idToken = await user.getIdToken();
-  await postVercelApi('/api/sync-user-profile', {}, idToken);
-  await user.getIdToken(true);
+  return postVercelApi('/api/sync-user-profile', {}, idToken);
 }
 
 async function loadCompany() {
@@ -458,6 +479,10 @@ function renderLogin(message = '', infoMessage = '', email = '', enteredCompanyI
   const companyId = enteredCompanyId || routeCompanyId;
   const safeCompanyId = /^(\d{4}|\d{10})$/.test(companyId) ? companyId : '';
   root!.innerHTML = renderLoginView(configurationError, message, safeCompanyId, infoMessage, email);
+}
+
+function renderAdminMfaSetup(email: string) {
+  root!.innerHTML = renderAdminMfaEnrollmentView(email);
 }
 
 function renderPublicRoute() {
@@ -924,6 +949,13 @@ function renderInviteConfirmation(email: string) {
   dialog.innerHTML = renderInviteConfirmationView(email);
 }
 
+function renderUserDepartment(user: UserProfile) {
+  const dialog = root!.querySelector<HTMLDialogElement>('#modal');
+  if (!dialog) return;
+  dialog.innerHTML = renderUserDepartmentDialogView(user);
+  if (!dialog.open) dialog.showModal();
+}
+
 async function handleLogin(form: HTMLFormElement) {
   const data = new FormData(form);
   const companyId = String(data.get('companyId') ?? '').trim();
@@ -947,6 +979,148 @@ async function handleLogin(form: HTMLFormElement) {
   } finally {
     setBusy(false);
   }
+}
+
+async function handleMfaChallenge(form: HTMLFormElement) {
+  const user = currentUser;
+  if (!user) {
+    return renderLogin('La verificación expiró. Inicia sesión nuevamente.', '', pendingLoginEmail, pendingLoginCompanyId);
+  }
+  const code = String(new FormData(form).get('code') ?? '').trim();
+  if (!/^\d{6}$/.test(code)) {
+    root!.innerHTML = renderMfaChallengeView(
+      pendingLoginEmail,
+      pendingLoginCompanyId,
+      'Ingresa el código de 6 dígitos de tu aplicación autenticadora.',
+    );
+    return;
+  }
+
+  setBusy(true);
+  try {
+    const result = await postVercelApi(
+      '/api/admin-mfa',
+      { action: 'verify', code },
+      await user.getIdToken(),
+    );
+    if (typeof result.customToken !== 'string') {
+      throw new Error('El servicio no completó la verificación MFA.');
+    }
+    await signInWithCustomToken(auth, result.customToken);
+  } catch (error) {
+    root!.innerHTML = renderMfaChallengeView(
+      pendingLoginEmail,
+      pendingLoginCompanyId,
+      errorText(error),
+    );
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleAdminMfaEmailSend() {
+  if (!currentUser) return showToast('Inicia sesión nuevamente para continuar.');
+  setBusy(true);
+  try {
+    await sendEmailVerification(currentUser);
+    showToast('Enviamos un enlace de verificación a tu correo.');
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleAdminMfaEmailCheck() {
+  if (!currentUser) return showToast('Inicia sesión nuevamente para continuar.');
+  try {
+    await currentUser.reload();
+    if (!currentUser.emailVerified) {
+      return showToast('Aún no se confirma el correo. Abre el enlace y vuelve a comprobarlo.');
+    }
+    pendingLoginEmail = currentUser.email ?? '';
+    pendingLoginCompanyId = loginCompanyId || pendingLoginCompanyId;
+    pendingLoginMessage = 'Correo verificado. Inicia sesión nuevamente para configurar tu segundo factor.';
+    loginCompanyId = '';
+    await signOut(auth);
+  } catch (error) {
+    showToast(errorText(error));
+  }
+}
+
+async function handleAdminMfaSetupStart(form: HTMLFormElement) {
+  const user = currentUser;
+  if (!user?.email) return showToast('La cuenta no tiene un correo válido.');
+  if (!user.emailVerified) return showToast('Verifica tu correo antes de configurar MFA.');
+
+  const password = String(new FormData(form).get('password') ?? '');
+  if (!password) return showToast('Ingresa tu contraseña actual.');
+  setBusy(true);
+  mfaSetupInProgress = true;
+  try {
+    const credential = EmailAuthProvider.credential(user.email, password);
+    await reauthenticateWithCredential(user, credential);
+    const result = await postVercelApi(
+      '/api/admin-mfa',
+      { action: 'start-enrollment' },
+      await user.getIdToken(true),
+    );
+    if (typeof result.secret !== 'string' || typeof result.otpauthUri !== 'string') {
+      throw new Error('El servicio no pudo iniciar la configuración MFA.');
+    }
+    const { default: QRCode } = await import('qrcode');
+    const qrCodeDataUrl = await QRCode.toDataURL(result.otpauthUri, {
+      errorCorrectionLevel: 'M',
+      margin: 2,
+      width: 240,
+    });
+    pendingTotpSecret = result.secret;
+    lastProcessedIdToken = await user.getIdToken();
+    root!.innerHTML = renderAdminMfaEnrollmentView(user.email, qrCodeDataUrl, result.secret);
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    mfaSetupInProgress = false;
+    setBusy(false);
+  }
+}
+
+async function handleAdminMfaEnroll(form: HTMLFormElement) {
+  const user = currentUser;
+  const secret = pendingTotpSecret;
+  if (!user || !secret) return showToast('La configuración expiró. Inicia el proceso nuevamente.');
+  const code = String(new FormData(form).get('code') ?? '').trim();
+  if (!/^\d{6}$/.test(code)) return showToast('Ingresa el código actual de 6 dígitos.');
+
+  setBusy(true);
+  try {
+    const result = await postVercelApi(
+      '/api/admin-mfa',
+      { action: 'complete-enrollment', code },
+      await user.getIdToken(),
+    );
+    if (typeof result.customToken !== 'string') {
+      throw new Error('El servicio no completó la configuración MFA.');
+    }
+    pendingTotpSecret = null;
+    pendingLoginEmail = user.email ?? '';
+    pendingLoginCompanyId = loginCompanyId || pendingLoginCompanyId;
+    await signInWithCustomToken(auth, result.customToken);
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function cancelMfaChallenge() {
+  const email = pendingLoginEmail;
+  const companyId = pendingLoginCompanyId;
+  loginCompanyId = '';
+  pendingLoginEmail = email;
+  pendingLoginCompanyId = companyId;
+  pendingLoginMessage = 'Inicia sesión nuevamente para continuar.';
+  await signOut(auth);
 }
 
 async function handleErrorReport(form: HTMLFormElement) {
@@ -1476,6 +1650,51 @@ async function handleDeleteUser(button: HTMLButtonElement) {
   }
 }
 
+async function handleUserDepartmentSave(form: HTMLFormElement) {
+  if (!isAdmin() || !currentUser) return showToast('Solo un administrador puede cambiar departamentos.');
+  const uid = form.dataset.id;
+  const department = String(new FormData(form).get('department') ?? '').trim();
+  if (!uid) return showToast('No se pudo identificar al usuario seleccionado.');
+  if (department.length > 120) return showToast('El departamento no puede superar los 120 caracteres.');
+
+  setBusy(true);
+  let saved = false;
+  try {
+    const idToken = await currentUser.getIdToken();
+    const result = await postVercelApi('/api/update-user-department', { uid, department }, idToken);
+    if (result.updated !== true || result.department !== department) {
+      throw new Error('El servicio no confirmó el cambio de departamento.');
+    }
+    if (result.unchanged === true) {
+      root!.querySelector<HTMLDialogElement>('#modal')?.close();
+      showToast('El departamento no tuvo cambios.');
+      return;
+    }
+
+    saved = true;
+    users = users.map((user) => user.uid === uid ? { ...user, department } : user);
+    root!.querySelector<HTMLDialogElement>('#modal')?.close();
+    renderApp();
+    try {
+      await loadUsers();
+      renderApp();
+      showToast('Departamento actualizado.');
+    } catch (error) {
+      showToast(`Departamento actualizado, pero no se pudo refrescar la lista: ${errorText(error)}`);
+    }
+  } catch (error) {
+    if (saved) {
+      users = users.map((user) => user.uid === uid ? { ...user, department } : user);
+      renderApp();
+      showToast(`Departamento actualizado, pero no se pudo refrescar la vista: ${errorText(error)}`);
+    } else {
+      showToast(errorText(error));
+    }
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function handleInvite(form: HTMLFormElement) {
   const data = new FormData(form);
   if (!currentUser) return;
@@ -1702,6 +1921,9 @@ root.addEventListener('submit', (event) => {
   if (!(form instanceof HTMLFormElement)) return;
   event.preventDefault();
   if (form.id === 'login-form') void handleLogin(form);
+  if (form.id === 'mfa-challenge-form') void handleMfaChallenge(form);
+  if (form.id === 'admin-mfa-start-form') void handleAdminMfaSetupStart(form);
+  if (form.id === 'admin-mfa-enroll-form') void handleAdminMfaEnroll(form);
   if (form.id === 'error-report-form') void handleErrorReport(form);
   if (form.id === 'sales-contact-form') void handleSalesContact(form);
   if (form.id === 'ticket-form') void handleTicketCreate(form);
@@ -1712,6 +1934,7 @@ root.addEventListener('submit', (event) => {
   if (form.id === 'inventory-definition-form') void handleInventoryDefinitionSave(form);
   if (form.id === 'inventory-log-form') void handleInventoryLogSave(form);
   if (form.id === 'invite-form') void handleInvite(form);
+  if (form.id === 'user-department-form') void handleUserDepartmentSave(form);
   if (form.id === 'comment-form') void handleComment(form);
   if (form.id === 'company-create-form') void handleCompanyCreate(form);
 });
@@ -1840,8 +2063,19 @@ root.addEventListener('click', async (event) => {
     }
   } else if (action === 'report-error') {
     renderErrorReport();
+  } else if (action === 'send-admin-verification') {
+    await handleAdminMfaEmailSend();
+  } else if (action === 'check-admin-verification') {
+    await handleAdminMfaEmailCheck();
+  } else if (action === 'cancel-mfa') {
+    void cancelMfaChallenge();
   } else if (action === 'delete-user') {
     await handleDeleteUser(button);
+  } else if (action === 'edit-user-department') {
+    if (!isAdmin()) return showToast('Solo un administrador puede cambiar departamentos.');
+    const user = users.find((item) => item.uid === button.dataset.id && item.active);
+    if (user) renderUserDepartment(user);
+    else showToast('No se encontró un usuario activo para editar.');
   } else if (action === 'contact-sales') {
     const plan = button.dataset.plan ?? '';
     if (isSalesPlanId(plan)) renderSalesContact(plan);
@@ -1994,9 +2228,14 @@ root.addEventListener('click', (event) => {
   }
 });
 
-onAuthStateChanged(auth, async (user) => {
+onIdTokenChanged(auth, async (user) => {
+  if (mfaSetupInProgress && user?.uid === currentUser?.uid) return;
+  const generation = ++authProcessingGeneration;
   currentUser = user;
   if (!user) {
+    mfaSetupInProgress = false;
+    pendingTotpSecret = null;
+    lastProcessedIdToken = '';
     stopInventoryScanner();
     stopInventoryListeners();
     profile = null;
@@ -2036,10 +2275,67 @@ onAuthStateChanged(auth, async (user) => {
     return;
   }
 
-  root!.innerHTML = '<main class="loading"><span class="spinner"></span><p>Verificando acceso…</p></main>';
   try {
-    await syncProfileOnLogin(user);
+    const idToken = await user.getIdToken();
+    if (generation !== authProcessingGeneration) return;
+    if (idToken === lastProcessedIdToken) return;
+    lastProcessedIdToken = idToken;
+
+    root!.innerHTML = '<main class="loading"><span class="spinner"></span><p>Verificando acceso…</p></main>';
+    const syncResult = await syncProfileOnLogin(user);
+    if (generation !== authProcessingGeneration) return;
+    if (syncResult.tokenRefreshRequired === true) {
+      await user.getIdToken(true);
+      return;
+    }
+    if (syncResult.mfaEnrollmentRequired === true) {
+      profile = null;
+      platformAdminAccess = false;
+      stopInventoryScanner();
+      stopInventoryListeners();
+      tickets = [];
+      users = [];
+      reports = [];
+      companies = [];
+      companyName = '';
+      inventoryAssets = [];
+      inventoryCategories = [];
+      inventoryLocations = [];
+      inventoryLoadError = '';
+      inventoryLoading = false;
+      pendingInventoryAssetId = '';
+      if (syncResult.emailVerified !== true) {
+        root!.innerHTML = renderAdminEmailVerificationView(user.email ?? '');
+      } else {
+        renderAdminMfaSetup(user.email ?? '');
+      }
+      return;
+    }
+    if (syncResult.mfaChallengeRequired === true) {
+      profile = null;
+      platformAdminAccess = false;
+      stopInventoryScanner();
+      stopInventoryListeners();
+      tickets = [];
+      users = [];
+      reports = [];
+      companies = [];
+      companyName = '';
+      inventoryAssets = [];
+      inventoryCategories = [];
+      inventoryLocations = [];
+      inventoryLoadError = '';
+      inventoryLoading = false;
+      pendingInventoryAssetId = '';
+      pendingLoginEmail = user.email ?? pendingLoginEmail;
+      pendingLoginCompanyId = typeof syncResult.companyId === 'string'
+        ? syncResult.companyId
+        : pendingLoginCompanyId || loginCompanyId;
+      root!.innerHTML = renderMfaChallengeView(pendingLoginEmail, pendingLoginCompanyId);
+      return;
+    }
     profile = await loadProfile(user);
+    if (generation !== authProcessingGeneration) return;
     if (loginCompanyId && loginCompanyId !== profile.companyId) {
       loginCompanyId = '';
       pendingLoginMessage = 'El ID de empresa no coincide con la cuenta.';
@@ -2055,6 +2351,7 @@ onAuthStateChanged(auth, async (user) => {
     pendingLoginEmail = '';
     pendingLoginCompanyId = '';
   } catch (error) {
+    if (generation !== authProcessingGeneration) return;
     pendingLoginEmail = pendingLoginEmail || user.email || '';
     pendingLoginCompanyId = pendingLoginCompanyId || loginCompanyId;
     loginCompanyId = '';

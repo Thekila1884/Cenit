@@ -14,6 +14,8 @@ export interface UserProfile {
   active: boolean;
   deletedAt?: Timestamp | null;
   deletedBy?: string;
+  mfaEnabled?: boolean;
+  mfaEnrolledAt?: Timestamp | null;
 }
 
 export interface CompanySummary {

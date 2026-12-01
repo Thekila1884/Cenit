@@ -5,10 +5,19 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function hasRequiredMfa() {
+      return request.auth.token.role != 'admin'
+        || (request.auth.token.get('mfaVerified', false) == true
+          && request.auth.token.get('mfaVerifiedAt', 0) is int
+          && request.auth.token.mfaVerifiedAt <= request.time.toMillis() + 30000
+          && request.time.toMillis() - request.auth.token.mfaVerifiedAt < 28800000);
+    }
+
     function activeUser() {
       return signedIn()
         && request.auth.token.active == true
         && request.auth.token.role in ['admin', 'agent', 'user']
+        && hasRequiredMfa()
         && request.auth.token.companyId is string
         && request.auth.token.companyId.matches('^([0-9]{4}|[0-9]{10})$')
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -431,6 +440,16 @@ service cloud.firestore {
       allow read: if tenantMember(resource.data.companyId)
         && (request.auth.uid == userId || staff());
       allow write: if false;
+    }
+
+    match /auditLogs/{auditLogId} {
+      allow get, list: if administrator()
+        && resource.data.companyId == request.auth.token.companyId;
+      allow create, update, delete: if false;
+    }
+
+    match /adminMfaFactors/{userId} {
+      allow read, write: if false;
     }
 
     match /tickets/{ticketId} {

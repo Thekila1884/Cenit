@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { after, before, beforeEach, test } from 'node:test';
+import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+
+const projectId = 'demo-cenit-rules';
+let testEnvironment;
+
+before(async () => {
+  const rules = await readFile(new URL('../firestore.rules', import.meta.url), 'utf8');
+  testEnvironment = await initializeTestEnvironment({
+    projectId,
+    firestore: { rules },
+  });
+});
+
+beforeEach(async () => {
+  await testEnvironment.clearFirestore();
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'companies/1234'), { active: true }),
+      setDoc(doc(db, 'companies/5678'), { active: true }),
+      setDoc(doc(db, 'users/admin-1234'), {
+        uid: 'admin-1234',
+        active: true,
+        role: 'admin',
+        companyId: '1234',
+      }),
+      setDoc(doc(db, 'users/agent-1234'), {
+        uid: 'agent-1234',
+        active: true,
+        role: 'agent',
+        companyId: '1234',
+      }),
+    ]);
+  });
+});
+
+after(async () => {
+  await testEnvironment.cleanup();
+});
+
+test('requires a recent server-issued TOTP claim for administrators', async () => {
+  const adminWithoutMfa = testEnvironment.authenticatedContext('admin-1234', {
+    active: true,
+    role: 'admin',
+    companyId: '1234',
+  }).firestore();
+  const adminWithTotp = testEnvironment.authenticatedContext('admin-1234', {
+    active: true,
+    role: 'admin',
+    companyId: '1234',
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now(),
+  }).firestore();
+  const adminWithExpiredMfa = testEnvironment.authenticatedContext('admin-1234', {
+    active: true,
+    role: 'admin',
+    companyId: '1234',
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now() - 8 * 60 * 60 * 1000 - 1,
+  }).firestore();
+
+  await assertFails(getDoc(doc(adminWithoutMfa, 'companies/1234')));
+  await assertSucceeds(getDoc(doc(adminWithTotp, 'companies/1234')));
+  await assertFails(getDoc(doc(adminWithExpiredMfa, 'companies/1234')));
+});
+
+test('allows an active agent without MFA and denies cross-company reads', async () => {
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+
+  await assertSucceeds(getDoc(doc(agent, 'companies/1234')));
+  await assertFails(getDoc(doc(agent, 'companies/5678')));
+});
+
+test('never permits client writes to user profiles', async () => {
+  const adminWithTotp = testEnvironment.authenticatedContext('admin-1234', {
+    active: true,
+    role: 'admin',
+    companyId: '1234',
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now(),
+  }).firestore();
+
+  await assertFails(setDoc(doc(adminWithTotp, 'users/admin-1234'), {
+    uid: 'admin-1234',
+    active: true,
+    role: 'admin',
+    companyId: '1234',
+    department: 'Changed by client',
+  }));
+});
+
+test('never permits client access to encrypted MFA factors', async () => {
+  const adminWithTotp = testEnvironment.authenticatedContext('admin-1234', {
+    active: true,
+    role: 'admin',
+    companyId: '1234',
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now(),
+  }).firestore();
+
+  await assertFails(getDoc(doc(adminWithTotp, 'adminMfaFactors/admin-1234')));
+  await assertFails(setDoc(doc(adminWithTotp, 'adminMfaFactors/admin-1234'), {
+    enabled: false,
+  }));
+});

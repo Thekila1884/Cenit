@@ -32,3 +32,80 @@ export function renderLoginView(
     <dialog id="modal" class="modal"></dialog>
     <div id="toast" role="status" aria-live="polite"></div>`;
 }
+
+export function renderAdminEmailVerificationView(email: string) {
+  return `
+    <main class="auth-page">
+      <section class="auth-card">
+        <a class="brand auth-brand" href="#/home"><span class="brand-mark">C</span><span>Cenit</span></a>
+        <p class="eyebrow">SEGURIDAD DE LA CUENTA</p>
+        <h1>Verifica tu correo</h1>
+        <p class="muted">Verifica tu correo para proteger la recuperación de la cuenta y configurar el segundo factor.</p>
+        <p class="notice">Enviaremos el enlace a <strong>${escapeHtml(email)}</strong>.</p>
+        <div class="form-stack">
+          <button class="button primary wide" type="button" data-action="send-admin-verification">Enviar enlace de verificación</button>
+          <button class="button secondary wide" type="button" data-action="check-admin-verification">Ya verifiqué mi correo</button>
+          <button class="text-button" type="button" data-action="signout">Cerrar sesión</button>
+        </div>
+      </section>
+    </main>
+    <dialog id="modal" class="modal"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>`;
+}
+
+export function renderAdminMfaEnrollmentView(
+  email: string,
+  qrCodeDataUrl = '',
+  secretKey = '',
+) {
+  const enrollmentStarted = Boolean(qrCodeDataUrl && secretKey);
+  return `
+    <main class="auth-page">
+      <section class="auth-card">
+        <a class="brand auth-brand" href="#/home"><span class="brand-mark">C</span><span>Cenit</span></a>
+        <p class="eyebrow">SEGURIDAD DE ADMINISTRADOR</p>
+        <h1>Configura tu segundo factor</h1>
+        <p class="muted">Usa una aplicación autenticadora compatible con TOTP. Este requisito aplica a administradores.</p>
+        <p class="notice">Cuenta: <strong>${escapeHtml(email)}</strong></p>
+        ${enrollmentStarted ? `
+          <p>Escanea el QR con tu aplicación. Si no puedes escanearlo, ingresa esta clave manualmente:</p>
+          <img class="mfa-qr" src="${escapeHtml(qrCodeDataUrl)}" alt="Código QR para configurar MFA">
+          <p class="mfa-secret"><strong>Clave manual</strong><br><code>${escapeHtml(secretKey)}</code></p>
+          <form id="admin-mfa-enroll-form" class="form-stack">
+            <label>Código de 6 dígitos<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+            <button class="button primary wide" type="submit">Verificar y activar MFA</button>
+          </form>
+        ` : `
+          <p>Antes de mostrar el código, confirma tu identidad con tu contraseña actual. La clave se almacena cifrada y solo se mostrará una vez.</p>
+          <form id="admin-mfa-start-form" class="form-stack">
+            <label>Contraseña actual<input name="password" type="password" autocomplete="current-password" required></label>
+            <button class="button primary wide" type="submit">Continuar con la configuración</button>
+          </form>
+        `}
+        <button class="text-button" type="button" data-action="signout">Cerrar sesión</button>
+      </section>
+    </main>
+    <dialog id="modal" class="modal"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>`;
+}
+
+export function renderMfaChallengeView(email: string, companyId: string, message = '') {
+  return `
+    <main class="auth-page">
+      <section class="auth-card">
+        <a class="brand auth-brand" href="#/home"><span class="brand-mark">C</span><span>Cenit</span></a>
+        <p class="eyebrow">VERIFICACIÓN ADICIONAL</p>
+        <h1>Confirma tu identidad</h1>
+        <p class="muted">Ingresa el código actual de tu aplicación autenticadora para continuar.</p>
+        ${message ? `<div class="notice error" role="alert">${escapeHtml(message)}</div>` : ''}
+        <p class="notice">${escapeHtml(email)} · Empresa ${escapeHtml(companyId)}</p>
+        <form id="mfa-challenge-form" class="form-stack">
+          <label>Código de autenticación<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus></label>
+          <button class="button primary wide" type="submit">Verificar e ingresar</button>
+        </form>
+        <button class="text-button" type="button" data-action="cancel-mfa">Volver al inicio de sesión</button>
+      </section>
+    </main>
+    <dialog id="modal" class="modal"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>`;
+}

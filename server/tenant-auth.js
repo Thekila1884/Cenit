@@ -1,4 +1,5 @@
 import { HttpError } from './http-error.js';
+import { hasRecentAdminMfa } from './admin-mfa.js';
 
 const roles = new Set(['admin', 'agent', 'user']);
 
@@ -33,6 +34,9 @@ export async function requireTenantUser(request, auth, db) {
   const profile = profileSnapshot.data();
   if (profile.uid !== uid || profile.active !== true || profile.role !== role || profile.companyId !== companyId) {
     throw new HttpError(403, 'El perfil no está autorizado para esta empresa.');
+  }
+  if (role === 'admin' && !hasRecentAdminMfa(claims)) {
+    throw new HttpError(403, 'Los administradores deben iniciar sesión con MFA TOTP.');
   }
   const companySnapshot = await db.doc(`companies/${companyId}`).get();
   if (!companySnapshot.exists || companySnapshot.get('active') !== true) {

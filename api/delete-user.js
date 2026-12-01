@@ -1,6 +1,7 @@
 import { getFirebaseAdmin } from '../server/firebase-admin.js';
 import { HttpError } from '../server/http-error.js';
 import { isRateLimited, isSameOrigin } from '../server/request-guards.js';
+import { createAuditLogEntry, newAuditLogRef } from '../server/audit-log.js';
 import { requireTenantUser } from '../server/tenant-auth.js';
 
 export default async function handler(request, response) {
@@ -43,6 +44,7 @@ export default async function handler(request, response) {
     }
 
     const targetRef = db.doc(`users/${targetUid}`);
+    const auditRef = newAuditLogRef(db);
     const deactivatedNow = await db.runTransaction(async (transaction) => {
       const targetSnapshot = await transaction.get(targetRef);
       if (!targetSnapshot.exists) throw new HttpError(404, 'No se encontró el perfil del usuario.');
@@ -76,6 +78,14 @@ export default async function handler(request, response) {
         deletedAt: FieldValue.serverTimestamp(),
         deletedBy: actor.uid,
       });
+      transaction.create(auditRef, createAuditLogEntry(FieldValue, {
+        actorUid: actor.uid,
+        companyId: actor.companyId,
+        action: 'user.access_revoked',
+        targetType: 'user',
+        targetId: targetUid,
+        details: { targetRole: targetProfile.role },
+      }));
       return true;
     });
 

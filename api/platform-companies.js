@@ -3,52 +3,12 @@ import { getFirebaseAdmin } from '../server/firebase-admin.js';
 import { HttpError } from '../server/http-error.js';
 import { isSameOrigin, isValidEmail } from '../server/request-guards.js';
 import { isValidCompanyId } from '../server/tenant-auth.js';
+import { PLATFORM_COMPANY_ID, requirePlatformAdmin } from '../server/platform-auth.js';
 import { sendEmail } from '../server/resend.js';
-
-const PLATFORM_COMPANY_ID = '2391046346';
 
 function responseStatus(company) {
   if (company.status === 'deleted') return 'deleted';
   return company.active === true ? 'active' : 'paused';
-}
-
-async function requirePlatformAdmin(request, auth, db) {
-  const match = /^Bearer\s+(.+)$/i.exec(request.headers.authorization ?? '');
-  if (!match) throw new HttpError(401, 'Inicia sesión con una cuenta autorizada de Vendors.');
-
-  let claims;
-  try {
-    claims = await auth.verifyIdToken(match[1]);
-  } catch {
-    throw new HttpError(401, 'La sesión no es válida. Inicia sesión nuevamente.');
-  }
-  if (claims.platformAdmin !== true) throw new HttpError(403, 'No tienes permiso para gestionar empresas.');
-
-  let user;
-  try {
-    user = await auth.getUser(claims.uid);
-  } catch {
-    throw new HttpError(403, 'La cuenta no tiene permisos activos para gestionar empresas.');
-  }
-  if (user.disabled || user.customClaims?.platformAdmin !== true) {
-    throw new HttpError(403, 'La cuenta no tiene permisos activos para gestionar empresas.');
-  }
-  const profileSnapshot = await db.doc(`users/${user.uid}`).get();
-  if (!profileSnapshot.exists || profileSnapshot.get('active') !== true
-    || profileSnapshot.get('role') !== 'admin') {
-    throw new HttpError(403, 'El perfil no está autorizado para gestionar empresas.');
-  }
-  const companyId = profileSnapshot.get('companyId');
-  if (!isValidCompanyId(companyId) || companyId !== PLATFORM_COMPANY_ID) {
-    throw new HttpError(403, 'Solo la empresa autorizada puede gestionar el módulo de empresas.');
-  }
-  const companySnapshot = await db.doc(`companies/${companyId}`).get();
-  if (!companySnapshot.exists || companySnapshot.get('active') !== true
-    || companySnapshot.get('platformOwner') !== true
-    || companySnapshot.get('name') !== 'Vendors, S.A.') {
-    throw new HttpError(403, 'Solo la empresa activa de Vendors, S.A. puede gestionar empresas.');
-  }
-  return user;
 }
 
 async function createCompany(data, services) {

@@ -27,7 +27,7 @@ El inventario se actualiza en tiempo real por empresa. Administradores y agentes
 
 ## Desarrollo local
 
-Requiere Node.js 22.
+Requiere Node.js 24 para la aplicación y las herramientas de desarrollo. Cloud Functions usa Node.js 22.
 
 1. Crea un proyecto Firebase y habilita Authentication con proveedor de correo/contraseña y Firestore. Crea también un proyecto Supabase y un bucket privado llamado `ticket-attachments`, con límite de 20 MB y los tipos MIME admitidos por la interfaz.
 2. Copia `.env.example` a `.env` y completa Firebase y Supabase: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SUPABASE_STORAGE_BUCKET` y `SUPABASE_SERVICE_ROLE_KEY`. La clave `SUPABASE_SERVICE_ROLE_KEY` solo se usa en servidor y nunca debe tener prefijo `VITE_`. Configura localmente `GOOGLE_APPLICATION_CREDENTIALS` para que apunte al archivo de cuenta de servicio ignorado por Git.
@@ -57,6 +57,14 @@ Requiere Node.js 22.
 
    Los adjuntos se cargan a Supabase con enlaces temporales emitidos después de verificar en el servidor que la cuenta esté activa y tenga acceso al ticket.
 
+7. Ejecuta las pruebas de aislamiento y autorización de Firestore con el emulador:
+
+   ```sh
+   npm run test:rules
+   ```
+
+Las cabeceras HTTP de seguridad se definen en `vercel.json`. El MFA TOTP de administradores se verifica en las API administrativas, incluida la gestión global de empresas y las Cloud Functions callable opcionales; las rutas administrativas también comprueban que la sesión no haya sido revocada. Los secretos TOTP se almacenan cifrados y no se requiere Identity Platform. Configura `MFA_ENCRYPTION_KEY` en los entornos de Vercel como una clave aleatoria de 32 bytes codificada en Base64 (se puede generar localmente con `openssl rand -base64 32`). No guardes esa clave en el repositorio; consérvala estable y con una copia de respaldo segura. Si se pierde, soporte debe restablecer los factores para permitir un nuevo enrolamiento. Antes de desplegar las reglas que exigen MFA, publica primero el cliente y la API; el enrolamiento requiere correo verificado y reautenticación con contraseña. Las pruebas criptográficas y del control de plataforma se ejecutan con `node --test tests/admin-mfa.test.mjs tests/platform-auth.test.mjs`.
+
 Para registrar otra empresa y su primer administrador, usa el script local con cuenta de servicio. Genera un ID único de 4 dígitos, crea la empresa y guarda el enlace de configuración de contraseña en `secrets/`:
 
 ```sh
@@ -80,6 +88,8 @@ Desde **Empresas**, esa cuenta puede crear una empresa y enviar una invitación 
 ## Invitaciones
 
 Desde **Usuarios**, un administrador puede invitar personas únicamente a su propia empresa. La ruta de Vercel valida el token de Firebase, rol y `companyId`, crea la cuenta y envía la invitación mediante Resend. El correo incluye un enlace de Firebase para configurar la contraseña, el ID de empresa y el acceso al login; el enlace no se muestra en la interfaz del administrador.
+
+En la tabla de **Usuarios**, los administradores también pueden editar el departamento de cada usuario activo. Los departamentos vacíos aparecen como **Sin asignar**.
 
 Los administradores también pueden eliminar el acceso de usuarios de su empresa. La baja es lógica: no elimina la cuenta de Firebase ni los datos asociados, y no permite eliminar la propia cuenta ni al último administrador activo. Si la persona vuelve a iniciar sesión, Cenit le informa de la baja y le permite reportarla desde **Reportar error**.
 
