@@ -690,6 +690,11 @@ th { color: #bdc9d9; }
 .ticket-team-editor, .ticket-route-category { border-color: #465870; background: #202b3a; }
 .ticket-team-editor { background: #1a2532; }
 .ticket-team-editor label, .ticket-route-targets label { color: #d1dbea; }
+.ticket-category-heading input, .ticket-type-editor input, .ticket-type-editor textarea {
+  border-color: #53647b;
+  color: #e1e9f4;
+  background: #18222f;
+}
 .ticket-team-editor input, .ticket-team-editor select, .ticket-route-targets select, .ticket-assignment-editor select {
   border-color: #53647b;
   color: #e1e9f4;
