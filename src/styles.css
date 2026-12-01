@@ -238,6 +238,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .inventory-qr-button { min-width: 40px; min-height: 34px; border: 1px solid #53647b; border-radius: 7px; color: #dbe5f3; background: #293648; font-size: 10px; font-weight: 700; }
 .inventory-qr-button:hover { border-color: #8294ae; background: #33445b; }
 .inventory-detail, .inventory-qr-dialog { display: grid; gap: 18px; padding: 25px; }
+.modal.inventory-detail-modal .inventory-detail { height: 100%; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+.inventory-detail-layout { display: grid; min-width: 0; min-height: 0; grid-template-columns: minmax(0, 1.35fr) minmax(320px, .85fr); gap: 20px; overflow: hidden; }
+.inventory-detail-main, .inventory-detail-sidebar { display: grid; min-width: 0; min-height: 0; align-content: start; gap: 16px; overflow-y: auto; overscroll-behavior: contain; }
+.inventory-detail-main { padding-right: 8px; }
+.inventory-detail-sidebar { padding-left: 18px; border-left: 1px solid var(--line); }
 .inventory-detail .dialog-heading { align-items: start; }
 .inventory-detail .dialog-heading h2, .inventory-qr-dialog .dialog-heading h2 { margin: 4px 0; }
 .inventory-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -277,6 +282,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .inventory-log-form input, .inventory-log-form select, .inventory-log-form textarea { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid #53647b; border-radius: 7px; color: var(--ink); background: #18222f; }
 .inventory-log-form textarea { resize: vertical; }
 .inventory-log-form > .button { justify-self: end; }
+.inventory-upload-section { display: grid; gap: 9px; padding: 14px; border: 1px solid var(--line); border-radius: 9px; background: #1b2634; }
+.inventory-upload-section h3, .inventory-report-list h3 { margin: 0; font-size: 15px; }
+.inventory-upload-section p { margin: 4px 0 0; font-size: 11px; }
+.inventory-file-picker { position: relative; display: inline-flex; min-height: 36px; width: fit-content; align-items: center; gap: 7px; padding: 0 11px; border: 1px solid #53647b; border-radius: 7px; color: #e3eaf4; background: #293648; cursor: pointer; font-size: 11px; font-weight: 600; }
+.dialog-content .inventory-file-picker, .inventory-log-form .inventory-file-picker { display: inline-flex; align-items: center; gap: 7px; }
+.inventory-file-picker input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.dialog-content .inventory-file-picker input[type="file"], .inventory-log-form .inventory-file-picker input[type="file"] { min-height: 0; padding: 0; border: 0; background: transparent; }
+.inventory-file-picker-disabled { opacity: .58; cursor: not-allowed; }
+.inventory-file-picker-disabled input[type="file"] { cursor: not-allowed; }
+.inventory-report-list { display: grid; gap: 10px; }
+.inventory-attachment-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.inventory-attachment-open { display: flex; width: 100%; min-width: 0; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: #1b2634; text-align: left; }
+.inventory-attachment-open strong { min-width: 0; flex: 1; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.inventory-attachment-open small { flex: none; color: var(--muted); font-size: 10px; }
 .inventory-history { display: grid; gap: 12px; }
 .inventory-history ol { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .inventory-history li { position: relative; display: grid; grid-template-columns: 14px 1fr; gap: 10px; padding: 0 0 16px; }
@@ -380,6 +399,8 @@ th { color: #75818b; font-size: 11px; font-weight: 600; }
 tbody tr:last-child td { border-bottom: 0; }
 .modal { width: min(660px, calc(100% - 28px)); max-height: min(88vh, 900px); padding: 0; overflow: auto; border: 0; border-radius: 14px; color: var(--ink); background: white; box-shadow: 0 24px 80px #111a2b36; }
 .modal.ticket-detail-modal { display: grid; width: min(1100px, calc(100% - 28px)); height: min(760px, 88vh); max-height: 88vh; overflow: hidden; }
+.modal.inventory-form-modal { width: min(1500px, calc(100vw - 32px)); height: calc(100dvh - 32px); max-height: calc(100dvh - 32px); background: #202b3a; }
+.modal.inventory-detail-modal { display: grid; width: min(1600px, calc(100vw - 24px)); height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); overflow: hidden; background: #202b3a; }
 .modal::backdrop { background: #1019238c; backdrop-filter: blur(2px); }
 .ticket-detail-layout { display: grid; min-width: 0; min-height: 0; grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr); }
 .ticket-detail-main { display: grid; min-width: 0; align-content: start; gap: 18px; padding: 27px; overflow-y: auto; }
@@ -614,6 +635,12 @@ tbody tr:last-child td { border-bottom: 0; }
   .inventory-detail, .inventory-qr-dialog { padding: 18px; }
   .inventory-detail-grid { grid-template-columns: 1fr; }
   .inventory-detail-specs > div { grid-template-columns: 1fr; }
+  .modal.inventory-form-modal, .modal.inventory-detail-modal { width: calc(100vw - 12px); height: calc(100dvh - 12px); max-height: calc(100dvh - 12px); border-radius: 10px; }
+  .modal.inventory-detail-modal { overflow: auto; }
+  .modal.inventory-detail-modal .inventory-detail { height: auto; min-height: 100%; }
+  .inventory-detail-layout { grid-template-columns: 1fr; overflow: visible; }
+  .inventory-detail-main, .inventory-detail-sidebar { min-height: auto; overflow: visible; }
+  .inventory-detail-sidebar { padding: 16px 0 0; border-top: 1px solid var(--line); border-left: 0; }
   .inventory-specifications-heading { align-items: start; flex-direction: column; }
   .inventory-specifications-heading .button { width: 100%; }
   .inventory-spec-row, .inventory-spec-row:not([data-inventory-spec-custom="true"]) { grid-template-columns: minmax(0, 1fr) minmax(90px, .7fr); gap: 6px; }

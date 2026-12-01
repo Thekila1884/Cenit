@@ -61,6 +61,48 @@ service cloud.firestore {
             == get(/databases/$(database)/documents/users/$(assigneeId)).data.name;
     }
 
+    function validInventoryAttachment(attachment, companyId, assetId, kind, recordId, imagesOnly) {
+      return attachment is map
+        && attachment.keys().hasOnly(['path', 'name', 'contentType', 'size'])
+        && attachment.keys().hasAll(['path', 'name', 'contentType', 'size'])
+        && attachment.path.matches('^inventory-attachments/'
+          + companyId + '/' + assetId + '/' + kind + '/' + recordId
+          + '/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{1,128}$')
+        && attachment.name.size() > 0
+        && attachment.name.size() <= 255
+        && (imagesOnly
+          ? attachment.contentType in ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+          : attachment.contentType in [
+            'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'application/pdf',
+            'text/plain', 'text/csv', 'application/rtf', 'application/msword',
+            'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            'application/vnd.oasis.opendocument.text',
+            'application/vnd.oasis.opendocument.spreadsheet',
+            'application/vnd.oasis.opendocument.presentation'
+          ])
+        && attachment.size is int
+        && attachment.size > 0
+        && attachment.size <= 20971520;
+    }
+
+    function validInventoryAttachmentList(attachments, companyId, assetId, kind, recordId, imagesOnly) {
+      return attachments is list
+        && attachments.size() <= 5
+        && (attachments.size() < 1
+          || validInventoryAttachment(attachments[0], companyId, assetId, kind, recordId, imagesOnly))
+        && (attachments.size() < 2
+          || validInventoryAttachment(attachments[1], companyId, assetId, kind, recordId, imagesOnly))
+        && (attachments.size() < 3
+          || validInventoryAttachment(attachments[2], companyId, assetId, kind, recordId, imagesOnly))
+        && (attachments.size() < 4
+          || validInventoryAttachment(attachments[3], companyId, assetId, kind, recordId, imagesOnly))
+        && (attachments.size() < 5
+          || validInventoryAttachment(attachments[4], companyId, assetId, kind, recordId, imagesOnly));
+    }
+
     function validInventoryAsset(companyId) {
       let categoryPath = /databases/$(database)/documents/companies/$(companyId)
         /inventoryCategories/$(request.resource.data.categoryId);
@@ -71,7 +113,7 @@ service cloud.firestore {
           'serialNumber', 'status', 'assignedToUid', 'assignedToName', 'locationId',
           'locationName', 'purchaseDate', 'lastMaintenanceDate', 'lastInspectionDate',
           'notes', 'specifications', 'specificationTypes', 'createdByUid', 'createdByName',
-          'createdAt', 'updatedAt'
+          'createdAt', 'updatedAt', 'attachments'
         ])
         && request.resource.data.keys().hasAll([
           'assetTag', 'name', 'categoryId', 'categoryName', 'status', 'assignedToUid',
@@ -124,9 +166,23 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    function validInventoryReportsUpdate(companyId, assetId) {
+      return request.resource.data.updatedAt == request.time
+        && validInventoryAttachmentList(
+          request.resource.data.attachments,
+          companyId,
+          assetId,
+          'reports',
+          assetId,
+          false
+        )
+        && (!resource.data.keys().hasAny(['attachments'])
+          || request.resource.data.attachments.hasAll(resource.data.attachments));
+    }
+
     function validInventoryHistory() {
       return request.resource.data.keys().hasOnly([
-          'type', 'description', 'actorUid', 'actorName', 'createdAt'
+          'type', 'description', 'actorUid', 'actorName', 'createdAt', 'attachments'
         ])
         && request.resource.data.keys().hasAll([
           'type', 'description', 'actorUid', 'actorName', 'createdAt'
@@ -342,17 +398,24 @@ service cloud.firestore {
         && (staff() || resource.data.assignedToUid == request.auth.uid);
       allow create: if tenantStaff(companyId)
         && validInventoryAsset(companyId)
+        && !request.resource.data.keys().hasAny(['attachments'])
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.createdByName
           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name;
       allow update: if tenantStaff(companyId)
-        && resource.data.diff(request.resource.data).affectedKeys().hasOnly([
+        && (
+          (resource.data.diff(request.resource.data).affectedKeys().hasOnly([
           'name', 'categoryId', 'categoryName', 'manufacturer', 'model', 'serialNumber',
           'status', 'assignedToUid', 'assignedToName', 'locationId', 'locationName',
           'purchaseDate', 'lastMaintenanceDate', 'lastInspectionDate', 'notes',
           'specifications', 'specificationTypes', 'updatedAt'
-        ])
-        && validInventoryAsset(companyId);
+          ])
+          && validInventoryAsset(companyId))
+          || (resource.data.diff(request.resource.data).affectedKeys().hasOnly([
+            'attachments', 'updatedAt'
+          ])
+          && validInventoryReportsUpdate(companyId, assetId))
+        );
       allow delete: if false;
 
       match /history/{entryId} {
@@ -364,7 +427,17 @@ service cloud.firestore {
         }
 
         allow get, list: if canReadInventoryHistory();
-        allow create: if tenantStaff(companyId) && validInventoryHistory();
+        allow create: if tenantStaff(companyId)
+          && validInventoryHistory()
+          && (!request.resource.data.keys().hasAny(['attachments'])
+            || validInventoryAttachmentList(
+              request.resource.data.attachments,
+              companyId,
+              assetId,
+              'history',
+              entryId,
+              true
+            ));
         allow update, delete: if false;
       }
     }
@@ -389,7 +462,9 @@ service cloud.firestore {
 
       match /history/{entryId} {
         allow get, list: if tenantStaff(companyId);
-        allow create: if tenantStaff(companyId) && validInventoryHistory();
+        allow create: if tenantStaff(companyId)
+          && validInventoryHistory()
+          && !request.resource.data.keys().hasAny(['attachments']);
         allow update, delete: if false;
       }
     }

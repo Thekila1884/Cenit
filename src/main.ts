@@ -65,6 +65,12 @@ import {
   updateInventorySpecificationType,
 } from './modules/inventory-view';
 import {
+  inventoryAttachmentContentType,
+  inventoryAttachmentPath,
+  isInventoryAttachment,
+  validateInventoryAttachments,
+} from './modules/inventory-attachments';
+import {
   isTicketAttachment,
   ticketAttachmentPath,
   ticketAttachmentContentType,
@@ -99,6 +105,7 @@ import {
 import {
   DEFAULT_TICKET_CATEGORIES,
   type InventoryAsset,
+  type InventoryAttachment,
   type InventoryCategory,
   type InventoryHistoryEntry,
   type InventoryLocation,
@@ -359,6 +366,115 @@ async function sendVercelEmail(path: string, payload: Record<string, string>) {
   const result = await postVercelApi(path, payload);
   if (result.sent !== true) {
     throw new Error('El servicio de correo no confirmó el envío.');
+  }
+}
+
+async function postInventoryAttachmentApi(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (!currentUser) throw new Error('Inicia sesión para continuar.');
+  const response = await fetch('/api/inventory-attachments', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${await currentUser.getIdToken()}`,
+    },
+    body: JSON.stringify(payload),
+  });
+
+  let result: unknown;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error('El servicio de archivos del inventario respondió en un formato inesperado.');
+  }
+  if (!response.ok) {
+    throw new Error(isRecord(result) && typeof result.error === 'string'
+      ? result.error
+      : 'No se pudo completar la operación del archivo.');
+  }
+  if (!isRecord(result)) throw new Error('El servicio de archivos respondió en un formato inesperado.');
+  return result;
+}
+
+async function uploadInventoryAttachments(
+  assetId: string,
+  kind: 'reports' | 'history',
+  recordId: string,
+  batchId: string,
+  files: File[],
+  companyId: string,
+  uid: string,
+  uploadedPaths: string[],
+): Promise<InventoryAttachment[]> {
+  if (!supabaseStorage || !supabaseStorageBucket) {
+    throw new Error('Los adjuntos del inventario no están configurados.');
+  }
+  const contentTypes = files.map((file) => inventoryAttachmentContentType(file, kind));
+  if (contentTypes.some((contentType) => !contentType)) {
+    throw new Error(kind === 'history'
+      ? 'La bitácora solo acepta imágenes JPEG, PNG, GIF o WebP.'
+      : 'Uno de los reportes tiene un tipo de archivo no permitido.');
+  }
+  const uploadResults = await postInventoryAttachmentApi({
+    action: 'create-upload',
+    assetId,
+    kind,
+    recordId,
+    batchId,
+    files: files.map((file, index) => ({
+      name: file.name,
+      contentType: contentTypes[index],
+      size: file.size,
+    })),
+  });
+  const uploads = Array.isArray(uploadResults.uploads) ? uploadResults.uploads : [];
+  if (uploads.length !== files.length) {
+    throw new Error('Supabase no preparó todos los archivos del inventario.');
+  }
+
+  const attachments: InventoryAttachment[] = [];
+  for (const [index, file] of files.entries()) {
+    const contentType = contentTypes[index];
+    const upload = uploads[index];
+    const path = inventoryAttachmentPath(
+      companyId,
+      assetId,
+      kind,
+      recordId,
+      uid,
+      `${batchId}-${index}`,
+    );
+    if (!contentType || !isRecord(upload) || upload.path !== path || typeof upload.token !== 'string') {
+      throw new Error(`No se pudo validar el archivo ${file.name}.`);
+    }
+    uploadedPaths.push(path);
+    const { error } = await supabaseStorage
+      .from(supabaseStorageBucket)
+      .uploadToSignedUrl(path, upload.token, file, { contentType, upsert: false });
+    if (error) throw error;
+    attachments.push({ path, name: file.name, contentType, size: file.size });
+  }
+  return attachments;
+}
+
+async function cleanupInventoryAttachmentUploads(
+  assetId: string,
+  kind: 'reports' | 'history',
+  recordId: string,
+  batchId: string,
+  paths: string[],
+) {
+  if (!paths.length) return;
+  try {
+    await postInventoryAttachmentApi({
+      action: 'delete-uploads',
+      assetId,
+      kind,
+      recordId,
+      batchId,
+      paths,
+    });
+  } catch {
+    console.error('Could not remove uploaded inventory attachments after record failure', { assetId, kind });
   }
 }
 
@@ -824,10 +940,12 @@ function updateInventoryPage() {
   );
 }
 
-function showInventoryModal(content: string) {
+function showInventoryModal(content: string, layout: 'default' | 'form' | 'detail' = 'default') {
   const dialog = root!.querySelector<HTMLDialogElement>('#modal');
   if (!dialog) return;
-  dialog.classList.remove('ticket-detail-modal');
+  dialog.classList.remove('ticket-detail-modal', 'inventory-form-modal', 'inventory-detail-modal');
+  if (layout === 'form') dialog.classList.add('inventory-form-modal');
+  if (layout === 'detail') dialog.classList.add('inventory-detail-modal');
   dialog.onclose = null;
   dialog.innerHTML = content;
   if (!dialog.open) dialog.showModal();
@@ -842,14 +960,27 @@ async function openInventoryAsset(id: string) {
       ?? storedAsset.categoryName,
     locationName: inventoryLocations.find((location) => location.id === storedAsset.locationId)?.name
       ?? storedAsset.locationName,
+    attachments: Array.isArray(storedAsset.attachments)
+      ? storedAsset.attachments.filter(isInventoryAttachment)
+      : [],
   };
   try {
     const historySnapshot = await getDocs(query(
       collection(db, 'companies', profile.companyId, 'inventoryAssets', id, 'history'),
       orderBy('createdAt', 'desc'),
     ));
-    const history = historySnapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as InventoryHistoryEntry);
-    showInventoryModal(renderInventoryDetailDialog(asset, history, isStaff()));
+    const history = historySnapshot.docs.map((item) => {
+      const data = item.data();
+      return {
+        id: item.id,
+        ...data,
+        attachments: Array.isArray(data.attachments) ? data.attachments.filter(isInventoryAttachment) : [],
+      } as InventoryHistoryEntry;
+    });
+    showInventoryModal(
+      renderInventoryDetailDialog(asset, history, isStaff(), Boolean(supabaseStorage && supabaseStorageBucket)),
+      'detail',
+    );
   } catch (error) {
     showToast(`No se pudo cargar la bitácora. ${errorText(error)}`);
   }
@@ -1542,6 +1673,16 @@ async function handleInventoryAssetSave(form: HTMLFormElement) {
   const existing = assetId ? inventoryAssets.find((asset) => asset.id === assetId) : undefined;
   if (assetId && !existing) return showToast('El equipo ya no está disponible para editar.');
   const data = new FormData(form);
+  const reportInput = form.querySelector<HTMLInputElement>('[name="inventoryReports"]');
+  const reportFiles = Array.from(reportInput?.files ?? []);
+  const existingAttachments = Array.isArray(existing?.attachments)
+    ? existing.attachments.filter(isInventoryAttachment)
+    : [];
+  const attachmentError = validateInventoryAttachments(reportFiles, 'reports', existingAttachments.length);
+  if (attachmentError) return showToast(attachmentError);
+  if (reportFiles.length && (!supabaseStorage || !supabaseStorageBucket)) {
+    return showToast('Los adjuntos del inventario no están configurados. Define las variables de Supabase Storage.');
+  }
   const name = String(data.get('name') ?? '').trim();
   const categoryId = String(data.get('categoryId') ?? '');
   const locationId = String(data.get('locationId') ?? '');
@@ -1612,17 +1753,23 @@ async function handleInventoryAssetSave(form: HTMLFormElement) {
     || JSON.stringify(Object.entries(existing?.specificationTypes ?? {}).sort(([a], [b]) => a.localeCompare(b)))
       !== JSON.stringify(Object.entries(specificationTypes).sort(([a], [b]) => a.localeCompare(b)))
   );
-  if (existing && !changes.length && !specificationChanges) {
+  if (existing && !changes.length && !specificationChanges && !reportFiles.length) {
     root!.querySelector<HTMLDialogElement>('#modal')?.close();
     return showToast('No hay cambios para guardar.');
   }
 
   setBusy(true);
+  let assetSaved = false;
+  let attachmentsSaved = reportFiles.length === 0;
+  const uploadedPaths: string[] = [];
+  const reportBatchId = crypto.randomUUID().replaceAll('-', '');
+  let savedAssetId = assetId;
   try {
     const assetCollection = collection(db, 'companies', profile.companyId, 'inventoryAssets');
     const assetRef = existing
       ? doc(db, 'companies', profile.companyId, 'inventoryAssets', existing.id)
       : doc(assetCollection);
+    savedAssetId = assetRef.id;
     const assetTag = existing?.assetTag
       ?? `IT-${crypto.randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()}`;
     const generateQr = data.get('generateQr') === 'true';
@@ -1635,23 +1782,63 @@ async function handleInventoryAssetSave(form: HTMLFormElement) {
     batch.set(historyRef, {
       type: existing ? 'updated' : 'created',
       description: existing
-        ? `Actualizó ${nextAsset.name}: ${[
+        ? changes.length || specificationChanges
+          ? `Actualizó ${nextAsset.name}: ${[
           ...changes.map((change) => `${change.field}: ${change.before || '—'} → ${change.after || '—'}`),
           ...(specificationChanges ? ['especificaciones actualizadas'] : []),
-        ].join('; ').slice(0, 500)}`
+            ].join('; ').slice(0, 500)}`
+          : `Actualizó el registro del equipo ${nextAsset.name}.`
         : `Registró el equipo ${nextAsset.name} en ${category.name}.`,
       actorUid: currentUser.uid,
       actorName: profile.name,
       createdAt: serverTimestamp(),
     });
     await batch.commit();
+    assetSaved = true;
+    if (reportFiles.length) {
+      const attachments = await uploadInventoryAttachments(
+        assetRef.id,
+        'reports',
+        assetRef.id,
+        reportBatchId,
+        reportFiles,
+        profile.companyId,
+        currentUser.uid,
+        uploadedPaths,
+      );
+      await updateDoc(assetRef, {
+        attachments: [...existingAttachments, ...attachments],
+        updatedAt: serverTimestamp(),
+      });
+      attachmentsSaved = true;
+    }
     root!.querySelector<HTMLDialogElement>('#modal')?.close();
-    showToast(existing ? 'Equipo actualizado y bitácora registrada.' : 'Equipo registrado en el inventario.');
+    showToast(reportFiles.length
+      ? 'Equipo guardado con sus reportes adjuntos.'
+      : existing ? 'Equipo actualizado y bitácora registrada.' : 'Equipo registrado en el inventario.');
     if (generateQr) {
       await openInventoryQr(assetRef.id, { id: assetRef.id, assetTag, name: nextAsset.name });
     }
   } catch (error) {
-    showToast(errorText(error));
+    if (!attachmentsSaved) {
+      if (savedAssetId) {
+        await cleanupInventoryAttachmentUploads(
+          savedAssetId,
+          'reports',
+          savedAssetId,
+          reportBatchId,
+          uploadedPaths,
+        );
+      }
+    }
+    if (assetSaved) {
+      root!.querySelector<HTMLDialogElement>('#modal')?.close();
+      showToast(reportFiles.length && !attachmentsSaved
+        ? `El equipo se guardó, pero no se pudieron guardar sus reportes: ${errorText(error)}`
+        : `El equipo se guardó, pero ocurrió un problema adicional: ${errorText(error)}`);
+    } else {
+      showToast(errorText(error));
+    }
   } finally {
     setBusy(false);
   }
@@ -1738,15 +1925,37 @@ async function handleInventoryLogSave(form: HTMLFormElement) {
   const type = String(data.get('type') ?? '');
   const date = String(data.get('date') ?? '');
   const description = String(data.get('description') ?? '').trim();
+  const imageInput = form.querySelector<HTMLInputElement>('[name="inventoryImages"]');
+  const files = Array.from(imageInput?.files ?? []);
   if (!asset || !id || (type !== 'maintenance' && type !== 'inspection')
     || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !description || description.length > 500) {
     showToast('Revisa el tipo, fecha y detalle de la bitácora.');
     return;
   }
+  const attachmentError = validateInventoryAttachments(files, 'history');
+  if (attachmentError) return showToast(attachmentError);
+  if (files.length && (!supabaseStorage || !supabaseStorageBucket)) {
+    return showToast('Los adjuntos del inventario no están configurados. Define las variables de Supabase Storage.');
+  }
   setBusy(true);
+  const uploadedPaths: string[] = [];
+  const historyRef = doc(collection(doc(db, 'companies', profile.companyId, 'inventoryAssets', id), 'history'));
+  const batchId = crypto.randomUUID().replaceAll('-', '');
+  let historySaved = false;
   try {
     const assetRef = doc(db, 'companies', profile.companyId, 'inventoryAssets', id);
-    const historyRef = doc(collection(assetRef, 'history'));
+    const attachments = files.length
+      ? await uploadInventoryAttachments(
+        id,
+        'history',
+        historyRef.id,
+        batchId,
+        files,
+        profile.companyId,
+        currentUser.uid,
+        uploadedPaths,
+      )
+      : [];
     const batch = writeBatch(db);
     batch.update(assetRef, {
       ...(type === 'maintenance' ? { lastMaintenanceDate: date } : { lastInspectionDate: date }),
@@ -1758,15 +1967,20 @@ async function handleInventoryLogSave(form: HTMLFormElement) {
       actorUid: currentUser.uid,
       actorName: profile.name,
       createdAt: serverTimestamp(),
+      ...(attachments.length ? { attachments } : {}),
     });
     await batch.commit();
+    historySaved = true;
     inventoryAssets = inventoryAssets.map((item) => item.id === id
       ? { ...item, ...(type === 'maintenance' ? { lastMaintenanceDate: date } : { lastInspectionDate: date }) }
       : item);
-    showToast('Actividad guardada y equipo actualizado.');
+    showToast(files.length ? 'Actividad e imágenes guardadas en la bitácora.' : 'Actividad guardada y equipo actualizado.');
     await openInventoryAsset(id);
     updateInventoryPage();
   } catch (error) {
+    if (!historySaved) {
+      await cleanupInventoryAttachmentUploads(id, 'history', historyRef.id, batchId, uploadedPaths);
+    }
     showToast(errorText(error));
   } finally {
     setBusy(false);
@@ -1954,6 +2168,36 @@ async function openTicketAttachment(button: HTMLButtonElement) {
   }
 }
 
+async function openInventoryAttachment(button: HTMLButtonElement) {
+  const assetId = button.dataset.assetId;
+  const kind = button.dataset.kind;
+  const recordId = button.dataset.recordId;
+  const path = button.dataset.path;
+  if (!assetId || (kind !== 'reports' && kind !== 'history') || !recordId || !path) {
+    return showToast('No se pudo identificar el archivo del inventario.');
+  }
+  const viewer = window.open('about:blank', '_blank');
+  if (!viewer) return showToast('Permite las ventanas emergentes para abrir el archivo.');
+  viewer.opener = null;
+  button.disabled = true;
+  try {
+    const result = await postInventoryAttachmentApi({
+      action: 'create-download',
+      assetId,
+      kind,
+      recordId,
+      path,
+    });
+    if (typeof result.signedUrl !== 'string') throw new Error('Supabase no preparó la vista previa.');
+    viewer.location.href = result.signedUrl;
+  } catch (error) {
+    viewer.close();
+    showToast(errorText(error));
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function updateTicketField(select: HTMLSelectElement) {
   const ticket = tickets.find((item) => item.id === select.dataset.id);
   const field = select.dataset.ticketField;
@@ -2093,6 +2337,32 @@ root.addEventListener('input', (event) => {
 
 root.addEventListener('change', (event) => {
   const target = event.target;
+  if (target instanceof HTMLInputElement
+    && (target.name === 'inventoryReports' || target.name === 'inventoryImages')) {
+    const kind = target.name === 'inventoryImages' ? 'history' : 'reports';
+    const files = Array.from(target.files ?? []);
+    const assetId = target.form?.dataset.assetId ?? '';
+    const existingCount = kind === 'reports'
+      ? inventoryAssets.find((asset) => asset.id === assetId)?.attachments?.length ?? 0
+      : 0;
+    const preview = target.form?.querySelector<HTMLElement>('.selected-attachments');
+    if (preview) {
+      preview.replaceChildren();
+      const error = validateInventoryAttachments(files, kind, existingCount);
+      if (error) {
+        preview.textContent = error;
+        preview.classList.add('attachment-error');
+      } else {
+        preview.classList.remove('attachment-error');
+        files.forEach((file) => {
+          const item = document.createElement('span');
+          item.textContent = `${file.name} (${(file.size / (1024 * 1024)).toFixed(1)} MB)`;
+          preview.append(item);
+        });
+      }
+    }
+    return;
+  }
   if (target instanceof HTMLInputElement && target.name === 'attachments') {
     const files = Array.from(target.files ?? []);
     const preview = target.form?.querySelector<HTMLElement>('.selected-attachments');
@@ -2238,11 +2508,16 @@ root.addEventListener('click', async (event) => {
     await updateManagedCompany(button, 'delete');
   } else if (action === 'open-ticket-attachment') {
     await openTicketAttachment(button);
+  } else if (action === 'inventory-open-attachment') {
+    await openInventoryAttachment(button);
   } else if (action === 'save-ticket-assignment') {
     await updateTicketAssignment(button);
   } else if (action === 'inventory-new') {
     if (!isStaff()) return showToast('No tienes permiso para registrar equipos.');
-    showInventoryModal(renderInventoryAssetForm(inventoryCategories, inventoryLocations, users));
+    showInventoryModal(
+      renderInventoryAssetForm(inventoryCategories, inventoryLocations, users, undefined, Boolean(supabaseStorage && supabaseStorageBucket)),
+      'form',
+    );
   } else if (action === 'inventory-detail' && button.dataset.id) {
     await openInventoryAsset(button.dataset.id);
   } else if (action === 'inventory-qr' && button.dataset.id) {
@@ -2276,7 +2551,12 @@ root.addEventListener('click', async (event) => {
   } else if (action === 'inventory-edit' && button.dataset.id) {
     if (!isStaff()) return showToast('No tienes permiso para editar equipos.');
     const asset = inventoryAssets.find((item) => item.id === button.dataset.id);
-    if (asset) showInventoryModal(renderInventoryAssetForm(inventoryCategories, inventoryLocations, users, asset));
+    if (asset) {
+      showInventoryModal(
+        renderInventoryAssetForm(inventoryCategories, inventoryLocations, users, asset, Boolean(supabaseStorage && supabaseStorageBucket)),
+        'form',
+      );
+    }
   } else if (action === 'inventory-add-category') {
     if (!isStaff()) return showToast('No tienes permiso para administrar categorías.');
     showInventoryModal(renderInventoryDefinitionForm('category'));

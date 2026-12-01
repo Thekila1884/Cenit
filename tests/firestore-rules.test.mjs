@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 
 const projectId = 'demo-cenit-rules';
 let testEnvironment;
@@ -179,4 +179,108 @@ test('allows image and video attachments in a ticket conversation', async () => 
       },
     ],
   }));
+});
+
+test('allows scoped inventory reports and history images, and rejects invalid attachments', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'companies/1234/inventoryCategories/category-1'), { active: true }),
+      setDoc(doc(db, 'companies/1234/inventoryLocations/location-1'), { active: true }),
+    ]);
+  });
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const assetData = () => ({
+    assetTag: 'IT-1234ABCD',
+    name: 'Laptop',
+    categoryId: 'category-1',
+    categoryName: 'Computadoras',
+    manufacturer: '',
+    model: '',
+    serialNumber: '',
+    status: 'available',
+    assignedToUid: null,
+    assignedToName: null,
+    locationId: 'location-1',
+    locationName: 'Oficina',
+    purchaseDate: '',
+    lastMaintenanceDate: '',
+    lastInspectionDate: '',
+    notes: '',
+    specifications: {},
+    createdByUid: 'agent-1234',
+    createdByName: 'Agent Example',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  const report = {
+    path: 'inventory-attachments/1234/asset-123/reports/asset-123/agent-1234/batch-0',
+    name: 'informe.pdf',
+    contentType: 'application/pdf',
+    size: 1024,
+  };
+
+  await assertSucceeds(setDoc(
+    doc(agent, 'companies/1234/inventoryAssets/asset-123'),
+    assetData(),
+  ));
+  await assertSucceeds(updateDoc(
+    doc(agent, 'companies/1234/inventoryAssets/asset-123'),
+    { attachments: [report], updatedAt: serverTimestamp() },
+  ));
+  await assertFails(updateDoc(
+    doc(agent, 'companies/1234/inventoryAssets/asset-123'),
+    {
+      attachments: [{ ...report, path: report.path.replace('asset-123', 'asset-other') }],
+      updatedAt: serverTimestamp(),
+    },
+  ));
+  const excessiveReports = Array.from({ length: 6 }, (_, index) => ({
+    ...report,
+    path: `inventory-attachments/1234/asset-123/reports/asset-123/agent-1234/batch-${index}`,
+  }));
+  await assertFails(updateDoc(
+    doc(agent, 'companies/1234/inventoryAssets/asset-123'),
+    { attachments: excessiveReports, updatedAt: serverTimestamp() },
+  ));
+
+  const historyBatch = writeBatch(agent);
+  historyBatch.update(doc(agent, 'companies/1234/inventoryAssets/asset-123'), {
+    lastMaintenanceDate: '2026-01-01',
+    updatedAt: serverTimestamp(),
+  });
+  historyBatch.set(doc(agent, 'companies/1234/inventoryAssets/asset-123/history/entry-123'), {
+      type: 'maintenance',
+      description: 'Mantenimiento preventivo',
+      actorUid: 'agent-1234',
+      actorName: 'Agent Example',
+      createdAt: serverTimestamp(),
+      attachments: [{
+        path: 'inventory-attachments/1234/asset-123/history/entry-123/agent-1234/batch-0',
+        name: 'equipo.png',
+        contentType: 'image/png',
+        size: 2048,
+      }],
+  });
+  await assertSucceeds(historyBatch.commit());
+  await assertFails(setDoc(
+    doc(agent, 'companies/1234/inventoryAssets/asset-123/history/entry-invalid'),
+    {
+      type: 'inspection',
+      description: 'Revisión del equipo',
+      actorUid: 'agent-1234',
+      actorName: 'Agent Example',
+      createdAt: serverTimestamp(),
+      attachments: [{
+        path: 'inventory-attachments/1234/asset-123/history/entry-invalid/agent-1234/batch-0',
+        name: 'informe.pdf',
+        contentType: 'application/pdf',
+        size: 2048,
+      }],
+    },
+  ));
 });

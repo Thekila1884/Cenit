@@ -99,6 +99,7 @@ export interface InventoryAsset {
   notes: string;
   specifications: Record<string, string>;
   specificationTypes?: Record<string, InventorySpecificationType>;
+  attachments?: InventoryAttachment[];
   createdByUid: string;
   createdByName: string;
   createdAt: Timestamp | null;
@@ -124,6 +125,7 @@ export interface InventoryHistoryEntry {
   id: string;
   type: 'created' | 'updated' | 'maintenance' | 'inspection' | 'category';
   description: string;
+  attachments?: InventoryAttachment[];
   actorUid: string;
   actorName: string;
   createdAt: Timestamp | null;
@@ -144,6 +146,8 @@ export interface TicketAttachment {
   contentType: string;
   size: number;
 }
+
+export type InventoryAttachment = TicketAttachment;
 
 export interface ErrorReport {
   id: string;

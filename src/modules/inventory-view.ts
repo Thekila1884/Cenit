@@ -1,6 +1,13 @@
 import { escapeHtml } from './escape-html';
+import { formatAttachmentSize } from './ticket-attachments';
+import {
+  INVENTORY_HISTORY_IMAGE_ACCEPT,
+  INVENTORY_REPORT_ACCEPT,
+  MAX_INVENTORY_ATTACHMENTS,
+} from './inventory-attachments';
 import type {
   InventoryAsset,
+  InventoryAttachment,
   InventoryCategory,
   InventoryHistoryEntry,
   InventoryLocation,
@@ -352,6 +359,7 @@ export function renderInventoryAssetForm(
   locations: InventoryLocation[],
   users: UserProfile[],
   asset?: InventoryAsset,
+  attachmentsAvailable = false,
 ) {
   const activeCategories = categories.filter((category) => category.active);
   const activeLocations = locations.filter((location) => location.active);
@@ -380,6 +388,15 @@ export function renderInventoryAssetForm(
         <div class="inventory-spec-fields" data-inventory-spec-fields>${renderSpecificationRows(selectedCategory, initialSpecifications, initialSpecificationTypes, categories)}</div>
       </section>
       <label>Notas<textarea name="notes" rows="3" maxlength="1000" placeholder="Condición, accesorios u otra información">${escapeHtml(asset?.notes ?? '')}</textarea></label>
+      <section class="inventory-upload-section">
+        <div><h3>Reportes del equipo</h3><p class="muted">Adjunta informes PDF, hojas de cálculo o documentos. Hasta ${MAX_INVENTORY_ATTACHMENTS} archivos de 20 MB.</p></div>
+        <label class="inventory-file-picker ${attachmentsAvailable && (asset?.attachments?.length ?? 0) < MAX_INVENTORY_ATTACHMENTS ? '' : 'inventory-file-picker-disabled'}">
+          <span aria-hidden="true">＋</span><span>Adjuntar reportes</span>
+          <input name="inventoryReports" type="file" multiple accept="${INVENTORY_REPORT_ACCEPT}" ${attachmentsAvailable && (asset?.attachments?.length ?? 0) < MAX_INVENTORY_ATTACHMENTS ? '' : 'disabled'} aria-label="Adjuntar reportes del equipo">
+        </label>
+        <small class="muted">${attachmentsAvailable ? `${asset?.attachments?.length ?? 0} de ${MAX_INVENTORY_ATTACHMENTS} reportes guardados; los nuevos se añadirán a los existentes.` : 'Adjuntos no configurados en este proyecto.'}</small>
+        <div class="selected-attachments" aria-live="polite"></div>
+      </section>
       <label class="inventory-qr-option"><input name="generateQr" type="checkbox" value="true"> Generar y mostrar el QR al guardar</label>
       <div class="dialog-actions"><button class="button secondary" type="button" data-action="close-modal">Cancelar</button><button class="button primary" type="submit" ${!activeCategories.length || !activeLocations.length ? 'disabled' : ''}>${asset ? 'Guardar equipo' : 'Registrar equipo'}</button></div>
     </form>`;
@@ -404,42 +421,79 @@ export function renderInventoryDefinitionForm(kind: 'category' | 'location', ite
     </form>`;
 }
 
-export function renderInventoryDetailDialog(asset: InventoryAsset, history: InventoryHistoryEntry[], canManage: boolean) {
+export function renderInventoryDetailDialog(
+  asset: InventoryAsset,
+  history: InventoryHistoryEntry[],
+  canManage: boolean,
+  attachmentsAvailable: boolean,
+) {
   const customSpecifications = Object.entries(asset.specifications ?? {})
     .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && Boolean(entry[1].trim()));
   return `
     <section class="inventory-detail">
       <div class="dialog-heading"><div><p class="eyebrow">${escapeHtml(asset.assetTag)} · ${escapeHtml(asset.categoryName)}</p><h2>${escapeHtml(asset.name)}</h2></div><button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button></div>
-      <div class="inventory-detail-actions"><button class="button secondary" type="button" data-action="inventory-qr" data-id="${escapeHtml(asset.id)}">Mostrar QR</button>${canManage ? `<button class="button secondary" type="button" data-action="inventory-edit" data-id="${escapeHtml(asset.id)}">Editar equipo</button>` : ''}</div>
-      <div class="inventory-detail-grid">
-        <div><small>Estado</small><span class="inventory-status inventory-status-${asset.status}">${INVENTORY_STATUS_LABELS[asset.status]}</span></div>
-        <div><small>Responsable</small><strong>${escapeHtml(asset.assignedToName || 'Sin asignar')}</strong></div>
-        <div><small>Ubicación</small><strong>${escapeHtml(asset.locationName || 'Sin ubicación')}</strong></div>
-        <div><small>Fabricante y modelo</small><strong>${escapeHtml([asset.manufacturer, asset.model].filter(Boolean).join(' ') || '—')}</strong></div>
-        <div><small>Número de serie</small><strong>${escapeHtml(asset.serialNumber || '—')}</strong></div>
-        <div><small>Compra</small><strong>${formatInventoryDate(asset.purchaseDate)}</strong></div>
-        <div><small>Último mantenimiento</small><strong>${formatInventoryDate(asset.lastMaintenanceDate)}</strong></div>
-        <div><small>Última revisión</small><strong>${formatInventoryDate(asset.lastInspectionDate)}</strong></div>
-      </div>
-      ${customSpecifications.length ? `<section class="inventory-detail-specs"><h3>Especificaciones del equipo</h3><div>${customSpecifications.map(([name, value]) => {
-        const displayValue = asset.specificationTypes?.[name] === 'checkbox'
-          ? value === 'true' ? 'Sí' : 'No'
-          : value;
-        return `<div><small>${escapeHtml(name)}</small><strong>${escapeHtml(displayValue)}</strong></div>`;
-      }).join('')}</div></section>` : ''}
-      ${asset.notes ? `<p class="inventory-notes">${escapeHtml(asset.notes)}</p>` : ''}
-      ${canManage ? `<form id="inventory-log-form" class="inventory-log-form" data-id="${escapeHtml(asset.id)}">
-        <h3>Registrar mantenimiento o revisión</h3>
-        <div class="form-grid">
-          <label>Tipo<select name="type"><option value="maintenance">Mantenimiento</option><option value="inspection">Revisión</option></select></label>
-          <label>Fecha<input name="date" type="date" required value="${localDateValue()}"></label>
+      <div class="inventory-detail-layout">
+        <div class="inventory-detail-main">
+          <div class="inventory-detail-actions"><button class="button secondary" type="button" data-action="inventory-qr" data-id="${escapeHtml(asset.id)}">Mostrar QR</button>${canManage ? `<button class="button secondary" type="button" data-action="inventory-edit" data-id="${escapeHtml(asset.id)}">Editar equipo</button>` : ''}</div>
+          <div class="inventory-detail-grid">
+            <div><small>Estado</small><span class="inventory-status inventory-status-${asset.status}">${INVENTORY_STATUS_LABELS[asset.status]}</span></div>
+            <div><small>Responsable</small><strong>${escapeHtml(asset.assignedToName || 'Sin asignar')}</strong></div>
+            <div><small>Ubicación</small><strong>${escapeHtml(asset.locationName || 'Sin ubicación')}</strong></div>
+            <div><small>Fabricante y modelo</small><strong>${escapeHtml([asset.manufacturer, asset.model].filter(Boolean).join(' ') || '—')}</strong></div>
+            <div><small>Número de serie</small><strong>${escapeHtml(asset.serialNumber || '—')}</strong></div>
+            <div><small>Compra</small><strong>${formatInventoryDate(asset.purchaseDate)}</strong></div>
+            <div><small>Último mantenimiento</small><strong>${formatInventoryDate(asset.lastMaintenanceDate)}</strong></div>
+            <div><small>Última revisión</small><strong>${formatInventoryDate(asset.lastInspectionDate)}</strong></div>
+          </div>
+          ${customSpecifications.length ? `<section class="inventory-detail-specs"><h3>Especificaciones del equipo</h3><div>${customSpecifications.map(([name, value]) => {
+            const displayValue = asset.specificationTypes?.[name] === 'checkbox'
+              ? value === 'true' ? 'Sí' : 'No'
+              : value;
+            return `<div><small>${escapeHtml(name)}</small><strong>${escapeHtml(displayValue)}</strong></div>`;
+          }).join('')}</div></section>` : ''}
+          ${asset.notes ? `<p class="inventory-notes">${escapeHtml(asset.notes)}</p>` : ''}
+          <section class="inventory-report-list">
+            <h3>Reportes del equipo</h3>
+            ${renderInventoryAttachmentButtons(asset.attachments ?? [], asset.id, 'reports', asset.id)
+              || '<p class="muted">Aún no hay reportes adjuntos.</p>'}
+          </section>
         </div>
-        <label>Detalle<textarea name="description" rows="2" maxlength="500" required placeholder="Trabajo realizado, observaciones o próximos pasos"></textarea></label>
-        <button class="button secondary compact-button" type="submit">Guardar en bitácora</button>
-      </form>` : ''}
-      <section class="inventory-history"><h3>Bitácora del equipo</h3>${history.length ? `<ol>${history.map((entry) => `
-        <li><span class="inventory-history-dot"></span><div><strong>${escapeHtml(entry.description)}</strong><small>${escapeHtml(entry.actorName)} · ${formatInventoryTimestamp(entry.createdAt)}</small></div></li>`).join('')}</ol>` : '<p class="muted">Aún no hay actividad registrada.</p>'}</section>
+        <aside class="inventory-detail-sidebar">
+          ${canManage ? `<form id="inventory-log-form" class="inventory-log-form" data-id="${escapeHtml(asset.id)}">
+            <h3>Registrar mantenimiento o revisión</h3>
+            <div class="form-grid">
+              <label>Tipo<select name="type"><option value="maintenance">Mantenimiento</option><option value="inspection">Revisión</option></select></label>
+              <label>Fecha<input name="date" type="date" required value="${localDateValue()}"></label>
+            </div>
+            <label>Detalle<textarea name="description" rows="2" maxlength="500" required placeholder="Trabajo realizado, observaciones o próximos pasos"></textarea></label>
+            <label class="inventory-file-picker ${attachmentsAvailable ? '' : 'inventory-file-picker-disabled'}">
+              <span aria-hidden="true">＋</span><span>Adjuntar imágenes</span>
+              <input name="inventoryImages" type="file" multiple accept="${INVENTORY_HISTORY_IMAGE_ACCEPT}" ${attachmentsAvailable ? '' : 'disabled'} aria-label="Adjuntar imágenes a la bitácora">
+            </label>
+            <small class="muted">${attachmentsAvailable ? 'Hasta 5 imágenes JPEG, PNG, GIF o WebP; 20 MB por archivo.' : 'Adjuntos no configurados en este proyecto.'}</small>
+            <div class="selected-attachments" aria-live="polite"></div>
+            <button class="button secondary compact-button" type="submit">Guardar en bitácora</button>
+          </form>` : ''}
+          <section class="inventory-history"><h3>Bitácora del equipo</h3>${history.length ? `<ol>${history.map((entry) => `
+            <li><span class="inventory-history-dot"></span><div><strong>${escapeHtml(entry.description)}</strong><small>${escapeHtml(entry.actorName)} · ${formatInventoryTimestamp(entry.createdAt)}</small>
+              ${renderInventoryAttachmentButtons(entry.attachments ?? [], asset.id, 'history', entry.id)}
+            </div></li>`).join('')}</ol>` : '<p class="muted">Aún no hay actividad registrada.</p>'}</section>
+        </aside>
+      </div>
     </section>`;
+}
+
+function renderInventoryAttachmentButtons(
+  attachments: InventoryAttachment[],
+  assetId: string,
+  kind: 'reports' | 'history',
+  recordId: string,
+) {
+  if (!attachments.length) return '';
+  return `<ul class="inventory-attachment-list">${attachments.map((attachment) => `
+    <li><button class="inventory-attachment-open" type="button" data-action="inventory-open-attachment" data-asset-id="${escapeHtml(assetId)}" data-kind="${kind}" data-record-id="${escapeHtml(recordId)}" data-path="${escapeHtml(attachment.path)}">
+      <span aria-hidden="true">${kind === 'history' ? '▧' : '↗'}</span><strong>${escapeHtml(attachment.name)}</strong><small>${formatAttachmentSize(attachment.size)}</small>
+    </button></li>`).join('')}</ul>`;
 }
 
 export function renderInventoryCategoryHistoryDialog(category: InventoryCategory, history: InventoryHistoryEntry[]) {
