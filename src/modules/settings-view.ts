@@ -25,11 +25,29 @@ export function renderTicketSettings(
   expandedCategoryIndex = -1,
   classificationExpanded = false,
   flowExpanded = false,
+  departments: string[] = [],
+  departmentsExpanded = false,
 ) {
   const supportUsers = users.filter(isSupportUser);
   return `
     <section class="settings-panel">
       ${error ? `<div class="notice error" role="alert">${escapeHtml(error)}</div>` : ''}
+      <details class="settings-section" data-settings-section="departments" ${departmentsExpanded ? 'open' : ''}>
+        <summary class="settings-section-summary">
+          <span><strong>Departamentos</strong><small>Define las opciones que se podrán asignar a los usuarios de esta empresa.</small></span>
+          <span class="settings-count">${departments.length} departamentos</span>
+          <span class="category-toggle" aria-hidden="true"></span>
+        </summary>
+        <div class="settings-section-body">
+          <form id="department-settings-form" class="settings-form">
+            <label>Departamentos disponibles<textarea name="departments" rows="6" maxlength="4095" placeholder="Un departamento por línea">${escapeHtml(departments.join('\n'))}</textarea></label>
+            <p class="muted">Escribe un nombre por línea. Puedes configurar hasta 50 departamentos, de máximo 80 caracteres cada uno. Los cambios no alteran las asignaciones actuales.</p>
+            <div class="settings-actions">
+              <button class="button primary" type="submit">Guardar departamentos</button>
+            </div>
+          </form>
+        </div>
+      </details>
       <details class="settings-section" data-settings-section="classification" ${classificationExpanded ? 'open' : ''}>
         <summary class="settings-section-summary">
           <span><strong>Clasificación de tickets</strong><small>Organiza las opciones del formulario. Abre una categoría para editar sus tipos y fallas.</small></span>

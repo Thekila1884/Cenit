@@ -70,8 +70,16 @@ export const inviteUser = onCall(async (request) => {
     const department = typeof request.data?.department === 'string' ? request.data.department.trim() : '';
     const role = request.data?.role as Role;
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name || name.length > 120 || department.length > 120 || !roles.includes(role)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name || name.length > 120 || department.length > 80 || !roles.includes(role)) {
       throw new HttpsError('invalid-argument', 'Verifica nombre, correo, departamento y rol.');
+    }
+
+    if (department) {
+      const settingsSnapshot = await db.doc(`companySettings/${companyId}`).get();
+      const configuredDepartments = settingsSnapshot.get('departments');
+      if (!Array.isArray(configuredDepartments) || !configuredDepartments.includes(department)) {
+        throw new HttpsError('invalid-argument', 'Selecciona un departamento configurado para esta empresa.');
+      }
     }
 
     await applyRateLimit('inviteUserRateLimits', request.rawRequest.ip || request.auth.uid);

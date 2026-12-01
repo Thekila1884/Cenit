@@ -88,6 +88,7 @@ import {
   ticketCategoriesFromForm,
   ticketCategoriesToMap,
 } from './modules/ticket-settings';
+import { departmentsFromForm, parseDepartments } from './modules/department-settings';
 import {
   renderInviteConfirmation as renderInviteConfirmationView,
   renderInviteDialog,
@@ -143,9 +144,11 @@ let ticketCategories = defaultTicketCategoryOptions();
 let ticketTeams: TicketTeam[] = [];
 let ticketRouting: TicketRoutingMap = {};
 let ticketSettingsError = '';
+let departments: string[] = [];
 let expandedTicketCategoryIndex = -1;
 let settingsClassificationExpanded = false;
 let settingsFlowExpanded = false;
+let settingsDepartmentsExpanded = false;
 let inventoryAssets: InventoryAsset[] = [];
 let inventoryCategories: InventoryCategory[] = [];
 let inventoryLocations: InventoryLocation[] = [];
@@ -346,12 +349,14 @@ async function loadTicketSettings() {
       : defaultTicketCategoryOptions();
     ticketTeams = snapshot.exists() ? parseTicketTeams(snapshot.get('ticketTeams')) : [];
     ticketRouting = snapshot.exists() ? parseTicketRouting(snapshot.get('ticketRouting')) : {};
+    departments = snapshot.exists() ? parseDepartments(snapshot.get('departments')) : [];
     ticketSettingsError = '';
   } catch (error) {
     ticketSettingsError = errorText(error);
     ticketCategories = [];
     ticketTeams = [];
     ticketRouting = {};
+    departments = [];
   }
 }
 
@@ -620,6 +625,8 @@ function renderApp() {
               expandedTicketCategoryIndex,
               settingsClassificationExpanded,
               settingsFlowExpanded,
+              departments,
+              settingsDepartmentsExpanded,
             )
             : activeView === 'users' ? renderUsersTable(users, roleName, currentUser?.uid ?? '', isAdmin()) : activeView === 'reports'
             ? renderSystemReports(tickets, users, ticketTeams) : activeView === 'error-reports'
@@ -899,7 +906,7 @@ async function openInventoryScanner() {
 
 function renderInvite() {
   const dialog = root!.querySelector<HTMLDialogElement>('#modal')!;
-  dialog.innerHTML = renderInviteDialog(companyName, profile?.companyId ?? '');
+  dialog.innerHTML = renderInviteDialog(companyName, profile?.companyId ?? '', departments);
   if (!dialog.open) dialog.showModal();
 }
 
@@ -952,7 +959,7 @@ function renderInviteConfirmation(email: string) {
 function renderUserDepartment(user: UserProfile) {
   const dialog = root!.querySelector<HTMLDialogElement>('#modal');
   if (!dialog) return;
-  dialog.innerHTML = renderUserDepartmentDialogView(user);
+  dialog.innerHTML = renderUserDepartmentDialogView(user, departments);
   if (!dialog.open) dialog.showModal();
 }
 
@@ -1377,6 +1384,37 @@ async function handleTicketSettingsSave(form: HTMLFormElement) {
     ticketSettingsError = '';
     renderApp();
     showToast('Configuración de tickets guardada.');
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleDepartmentSettingsSave(form: HTMLFormElement) {
+  if (!profile || !isAdmin()) return;
+  let updatedDepartments: string[];
+  try {
+    updatedDepartments = departmentsFromForm(form);
+  } catch (error) {
+    showToast(errorText(error));
+    return;
+  }
+  setBusy(true);
+  try {
+    await setDoc(doc(db, 'companySettings', profile.companyId), {
+      companyId: profile.companyId,
+      ticketCategories: ticketCategoriesToMap(ticketCategories),
+      ticketTeams: ticketTeamsToMap(ticketTeams),
+      ticketRouting: ticketRoutingToMap(ticketRouting),
+      supportUserIds: supportUserIds(),
+      departments: updatedDepartments,
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+    departments = updatedDepartments;
+    ticketSettingsError = '';
+    renderApp();
+    showToast('Departamentos guardados. Las asignaciones actuales se mantienen.');
   } catch (error) {
     showToast(errorText(error));
   } finally {
@@ -1928,6 +1966,7 @@ root.addEventListener('submit', (event) => {
   if (form.id === 'sales-contact-form') void handleSalesContact(form);
   if (form.id === 'ticket-form') void handleTicketCreate(form);
   if (form.id === 'ticket-settings-form') void handleTicketSettingsSave(form);
+  if (form.id === 'department-settings-form') void handleDepartmentSettingsSave(form);
   if (form.id === 'ticket-teams-form') void handleTicketTeamsSave(form);
   if (form.id === 'ticket-routing-form') void handleTicketRoutingSave(form);
   if (form.id === 'inventory-asset-form') void handleInventoryAssetSave(form);
@@ -2041,6 +2080,7 @@ root.addEventListener('click', async (event) => {
     const section = settingsSummary.parentElement?.dataset.settingsSection;
     if (section === 'classification') settingsClassificationExpanded = !settingsClassificationExpanded;
     if (section === 'flow') settingsFlowExpanded = !settingsFlowExpanded;
+    if (section === 'departments') settingsDepartmentsExpanded = !settingsDepartmentsExpanded;
   }
   const summary = target.closest<HTMLElement>('[data-ticket-category-summary]');
   if (summary) {
@@ -2250,10 +2290,12 @@ onIdTokenChanged(auth, async (user) => {
     ticketCategories = defaultTicketCategoryOptions();
     ticketTeams = [];
     ticketRouting = {};
+    departments = [];
     ticketSettingsError = '';
     expandedTicketCategoryIndex = -1;
     settingsClassificationExpanded = false;
     settingsFlowExpanded = false;
+    settingsDepartmentsExpanded = false;
     inventoryAssets = [];
     inventoryCategories = [];
     inventoryLocations = [];
@@ -2298,6 +2340,7 @@ onIdTokenChanged(auth, async (user) => {
       reports = [];
       companies = [];
       companyName = '';
+      departments = [];
       inventoryAssets = [];
       inventoryCategories = [];
       inventoryLocations = [];

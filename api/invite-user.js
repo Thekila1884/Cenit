@@ -24,7 +24,7 @@ export default async function handler(request, response) {
   const name = typeof data.name === 'string' ? data.name.trim() : '';
   const department = typeof data.department === 'string' ? data.department.trim() : '';
   const role = typeof data.role === 'string' ? data.role : '';
-  if (!isValidEmail(email) || !name || name.length > 120 || department.length > 120 || !roles.has(role)) {
+  if (!isValidEmail(email) || !name || name.length > 120 || department.length > 80 || !roles.has(role)) {
     return response.status(400).json({ error: 'Verifica nombre, correo, departamento y rol.' });
   }
 
@@ -47,6 +47,13 @@ export default async function handler(request, response) {
     const companySnapshot = await db.doc(`companies/${inviter.companyId}`).get();
     if (!companySnapshot.exists || companySnapshot.get('active') !== true) {
       throw new HttpError(409, 'La empresa asociada no está configurada o activa.');
+    }
+    if (department) {
+      const settingsSnapshot = await db.doc(`companySettings/${inviter.companyId}`).get();
+      const configuredDepartments = settingsSnapshot.get('departments');
+      if (!Array.isArray(configuredDepartments) || !configuredDepartments.includes(department)) {
+        throw new HttpError(400, 'Selecciona un departamento configurado para esta empresa.');
+      }
     }
     const companyName = typeof companySnapshot.get('name') === 'string'
       ? companySnapshot.get('name')

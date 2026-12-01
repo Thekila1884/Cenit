@@ -417,7 +417,7 @@ service cloud.firestore {
       allow create, update: if administrator()
         && request.auth.token.companyId == companyId
         && request.resource.data.keys().hasOnly([
-          'companyId', 'ticketCategories', 'ticketTeams', 'ticketRouting', 'supportUserIds', 'updatedAt'
+          'companyId', 'ticketCategories', 'ticketTeams', 'ticketRouting', 'supportUserIds', 'departments', 'updatedAt'
         ])
         && request.resource.data.companyId == companyId
         && request.resource.data.ticketCategories is map
@@ -432,6 +432,9 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['supportUserIds'])
           || (request.resource.data.supportUserIds is list
             && request.resource.data.supportUserIds.size() <= 200))
+        && (!request.resource.data.keys().hasAny(['departments'])
+          || (request.resource.data.departments is list
+            && request.resource.data.departments.size() <= 50))
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }

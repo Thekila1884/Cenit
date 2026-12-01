@@ -30,9 +30,13 @@ export default async function handler(request, response) {
     }
 
     const targetRef = db.doc(`users/${uid}`);
+    const settingsRef = db.doc(`companySettings/${actor.companyId}`);
     const auditRef = newAuditLogRef(db);
     const changed = await db.runTransaction(async (transaction) => {
-      const targetSnapshot = await transaction.get(targetRef);
+      const [targetSnapshot, settingsSnapshot] = await Promise.all([
+        transaction.get(targetRef),
+        transaction.get(settingsRef),
+      ]);
       if (!targetSnapshot.exists) throw new HttpError(404, 'No se encontró el perfil del usuario.');
       const targetProfile = targetSnapshot.data();
       if (targetProfile.uid !== uid) {
@@ -45,6 +49,10 @@ export default async function handler(request, response) {
         throw new HttpError(409, 'Solo se pueden editar usuarios activos.');
       }
       if (targetProfile.department === department) return false;
+      const configuredDepartments = settingsSnapshot.get('departments');
+      if (department && (!Array.isArray(configuredDepartments) || !configuredDepartments.includes(department))) {
+        throw new HttpError(400, 'Selecciona un departamento configurado para esta empresa.');
+      }
       transaction.update(targetRef, { department });
       transaction.create(auditRef, createAuditLogEntry(FieldValue, {
         actorUid: actor.uid,

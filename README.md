@@ -89,7 +89,7 @@ Desde **Empresas**, esa cuenta puede crear una empresa y enviar una invitación 
 
 Desde **Usuarios**, un administrador puede invitar personas únicamente a su propia empresa. La ruta de Vercel valida el token de Firebase, rol y `companyId`, crea la cuenta y envía la invitación mediante Resend. El correo incluye un enlace de Firebase para configurar la contraseña, el ID de empresa y el acceso al login; el enlace no se muestra en la interfaz del administrador.
 
-En la tabla de **Usuarios**, los administradores también pueden editar el departamento de cada usuario activo. Los departamentos vacíos aparecen como **Sin asignar**.
+En **Configuración → Departamentos**, los administradores definen el catálogo de su empresa, con un nombre por línea. Ese catálogo se usa al invitar usuarios y al editar el departamento de usuarios activos. Las asignaciones actuales se conservan aunque se retire un nombre del catálogo; un valor anterior se puede mantener o cambiar, pero solo los departamentos configurados se pueden asignar de nuevo.
 
 Los administradores también pueden eliminar el acceso de usuarios de su empresa. La baja es lógica: no elimina la cuenta de Firebase ni los datos asociados, y no permite eliminar la propia cuenta ni al último administrador activo. Si la persona vuelve a iniciar sesión, Cenit le informa de la baja y le permite reportarla desde **Reportar error**.
 

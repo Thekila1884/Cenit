@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 
 const projectId = 'demo-cenit-rules';
 let testEnvironment;
@@ -110,4 +110,36 @@ test('never permits client access to encrypted MFA factors', async () => {
   await assertFails(setDoc(doc(adminWithTotp, 'adminMfaFactors/admin-1234'), {
     enabled: false,
   }));
+});
+
+test('allows an active tenant administrator to configure departments', async () => {
+  const adminWithTotp = testEnvironment.authenticatedContext('admin-1234', {
+    active: true,
+    role: 'admin',
+    companyId: '1234',
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now(),
+  }).firestore();
+
+  await assertSucceeds(setDoc(doc(adminWithTotp, 'companySettings/1234'), {
+    companyId: '1234',
+    ticketCategories: { 'Soporte TI': { General: ['Otro'] } },
+    departments: ['Soporte TI', 'Infraestructura'],
+    updatedAt: serverTimestamp(),
+  }, { merge: true }));
+});
+
+test('rejects department catalog changes by non-admin tenant members', async () => {
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+
+  await assertFails(setDoc(doc(agent, 'companySettings/1234'), {
+    companyId: '1234',
+    ticketCategories: { 'Soporte TI': { General: ['Otro'] } },
+    departments: ['Finanzas'],
+    updatedAt: serverTimestamp(),
+  }, { merge: true }));
 });
