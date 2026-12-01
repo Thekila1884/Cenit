@@ -181,7 +181,7 @@ test('allows image and video attachments in a ticket conversation', async () => 
   }));
 });
 
-test('allows scoped inventory reports and history images, and rejects invalid attachments', async () => {
+test('allows scoped inventory reports and history files, and rejects invalid attachments', async () => {
   await testEnvironment.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     await Promise.all([
@@ -274,6 +274,16 @@ test('allows scoped inventory reports and history images, and rejects invalid at
         name: 'equipo.png',
         contentType: 'image/png',
         size: 2048,
+      }, {
+        path: 'inventory-attachments/1234/asset-123/history/entry-123/agent-1234/batch-1',
+        name: 'reporte.pdf',
+        contentType: 'application/pdf',
+        size: 8192,
+      }, {
+        path: 'inventory-attachments/1234/asset-123/history/entry-123/agent-1234/batch-2',
+        name: 'video.mp4',
+        contentType: 'video/mp4',
+        size: 4096,
       }],
   });
   await assertSucceeds(historyBatch.commit());
@@ -287,8 +297,8 @@ test('allows scoped inventory reports and history images, and rejects invalid at
       createdAt: serverTimestamp(),
       attachments: [{
         path: 'inventory-attachments/1234/asset-123/history/entry-invalid/agent-1234/batch-0',
-        name: 'informe.pdf',
-        contentType: 'application/pdf',
+        name: 'archivo.bin',
+        contentType: 'application/octet-stream',
         size: 2048,
       }],
     },

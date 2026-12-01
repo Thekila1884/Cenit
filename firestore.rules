@@ -61,7 +61,7 @@ service cloud.firestore {
             == get(/databases/$(database)/documents/users/$(assigneeId)).data.name;
     }
 
-    function validInventoryAttachment(attachment, companyId, assetId, kind, recordId, imagesOnly) {
+    function validInventoryAttachment(attachment, companyId, assetId, kind, recordId) {
       return attachment is map
         && attachment.keys().hasOnly(['path', 'name', 'contentType', 'size'])
         && attachment.keys().hasAll(['path', 'name', 'contentType', 'size'])
@@ -70,38 +70,36 @@ service cloud.firestore {
           + '/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{1,128}$')
         && attachment.name.size() > 0
         && attachment.name.size() <= 255
-        && (imagesOnly
-          ? attachment.contentType in ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
-          : attachment.contentType in [
-            'image/jpeg', 'image/png', 'image/gif', 'image/webp',
-            'video/mp4', 'video/webm', 'video/quicktime', 'application/pdf',
-            'text/plain', 'text/csv', 'application/rtf', 'application/msword',
-            'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-            'application/vnd.oasis.opendocument.text',
-            'application/vnd.oasis.opendocument.spreadsheet',
-            'application/vnd.oasis.opendocument.presentation'
-          ])
+        && attachment.contentType in [
+          'image/jpeg', 'image/png', 'image/gif', 'image/webp',
+          'video/mp4', 'video/webm', 'video/quicktime', 'application/pdf',
+          'text/plain', 'text/csv', 'application/rtf', 'application/msword',
+          'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
+          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          'application/vnd.oasis.opendocument.text',
+          'application/vnd.oasis.opendocument.spreadsheet',
+          'application/vnd.oasis.opendocument.presentation'
+        ]
         && attachment.size is int
         && attachment.size > 0
         && attachment.size <= 20971520;
     }
 
-    function validInventoryAttachmentList(attachments, companyId, assetId, kind, recordId, imagesOnly) {
+    function validInventoryAttachmentList(attachments, companyId, assetId, kind, recordId) {
       return attachments is list
         && attachments.size() <= 5
         && (attachments.size() < 1
-          || validInventoryAttachment(attachments[0], companyId, assetId, kind, recordId, imagesOnly))
+          || validInventoryAttachment(attachments[0], companyId, assetId, kind, recordId))
         && (attachments.size() < 2
-          || validInventoryAttachment(attachments[1], companyId, assetId, kind, recordId, imagesOnly))
+          || validInventoryAttachment(attachments[1], companyId, assetId, kind, recordId))
         && (attachments.size() < 3
-          || validInventoryAttachment(attachments[2], companyId, assetId, kind, recordId, imagesOnly))
+          || validInventoryAttachment(attachments[2], companyId, assetId, kind, recordId))
         && (attachments.size() < 4
-          || validInventoryAttachment(attachments[3], companyId, assetId, kind, recordId, imagesOnly))
+          || validInventoryAttachment(attachments[3], companyId, assetId, kind, recordId))
         && (attachments.size() < 5
-          || validInventoryAttachment(attachments[4], companyId, assetId, kind, recordId, imagesOnly));
+          || validInventoryAttachment(attachments[4], companyId, assetId, kind, recordId));
     }
 
     function validInventoryAsset(companyId) {
@@ -174,8 +172,7 @@ service cloud.firestore {
           companyId,
           assetId,
           'reports',
-          assetId,
-          false
+          assetId
         )
         && (!resource.data.keys().hasAny(['attachments'])
           || request.resource.data.attachments.hasAll(resource.data.attachments));
@@ -436,8 +433,7 @@ service cloud.firestore {
               companyId,
               assetId,
               'history',
-              entryId,
-              true
+              entryId
             ));
         allow update, delete: if false;
       }

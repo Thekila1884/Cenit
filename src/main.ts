@@ -371,14 +371,22 @@ async function sendVercelEmail(path: string, payload: Record<string, string>) {
 
 async function postInventoryAttachmentApi(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (!currentUser) throw new Error('Inicia sesión para continuar.');
-  const response = await fetch('/api/inventory-attachments', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${await currentUser.getIdToken()}`,
-    },
-    body: JSON.stringify(payload),
-  });
+  let response: Response;
+  try {
+    response = await fetch('/api/inventory-attachments', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${await currentUser.getIdToken()}`,
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error('No se pudo contactar el servicio de archivos. Verifica que la API esté desplegada y que un bloqueador del navegador no haya detenido la solicitud.');
+    }
+    throw error;
+  }
 
   let result: unknown;
   try {
@@ -408,10 +416,10 @@ async function uploadInventoryAttachments(
   if (!supabaseStorage || !supabaseStorageBucket) {
     throw new Error('Los adjuntos del inventario no están configurados.');
   }
-  const contentTypes = files.map((file) => inventoryAttachmentContentType(file, kind));
+  const contentTypes = files.map(inventoryAttachmentContentType);
   if (contentTypes.some((contentType) => !contentType)) {
     throw new Error(kind === 'history'
-      ? 'La bitácora solo acepta imágenes JPEG, PNG, GIF o WebP.'
+      ? 'Uno de los archivos adjuntos de la bitácora tiene un tipo no permitido.'
       : 'Uno de los reportes tiene un tipo de archivo no permitido.');
   }
   const uploadResults = await postInventoryAttachmentApi({
@@ -1925,8 +1933,10 @@ async function handleInventoryLogSave(form: HTMLFormElement) {
   const type = String(data.get('type') ?? '');
   const date = String(data.get('date') ?? '');
   const description = String(data.get('description') ?? '').trim();
-  const imageInput = form.querySelector<HTMLInputElement>('[name="inventoryImages"]');
-  const files = Array.from(imageInput?.files ?? []);
+  const files = [
+    ...Array.from(form.querySelector<HTMLInputElement>('[name="inventoryImages"]')?.files ?? []),
+    ...Array.from(form.querySelector<HTMLInputElement>('[name="inventoryHistoryReports"]')?.files ?? []),
+  ];
   if (!asset || !id || (type !== 'maintenance' && type !== 'inspection')
     || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !description || description.length > 500) {
     showToast('Revisa el tipo, fecha y detalle de la bitácora.');
@@ -1974,7 +1984,7 @@ async function handleInventoryLogSave(form: HTMLFormElement) {
     inventoryAssets = inventoryAssets.map((item) => item.id === id
       ? { ...item, ...(type === 'maintenance' ? { lastMaintenanceDate: date } : { lastInspectionDate: date }) }
       : item);
-    showToast(files.length ? 'Actividad e imágenes guardadas en la bitácora.' : 'Actividad guardada y equipo actualizado.');
+    showToast(files.length ? 'Actividad y archivos guardados en la bitácora.' : 'Actividad guardada y equipo actualizado.');
     await openInventoryAsset(id);
     updateInventoryPage();
   } catch (error) {
@@ -2357,17 +2367,23 @@ root.addEventListener('input', (event) => {
 root.addEventListener('change', (event) => {
   const target = event.target;
   if (target instanceof HTMLInputElement
-    && (target.name === 'inventoryReports' || target.name === 'inventoryImages')) {
-    const kind = target.name === 'inventoryImages' ? 'history' : 'reports';
+    && ['inventoryReports', 'inventoryImages', 'inventoryHistoryReports'].includes(target.name)) {
+    const kind = target.name === 'inventoryReports' ? 'reports' : 'history';
     const files = Array.from(target.files ?? []);
     const assetId = target.form?.dataset.assetId ?? '';
     const existingCount = kind === 'reports'
       ? inventoryAssets.find((asset) => asset.id === assetId)?.attachments?.length ?? 0
       : 0;
-    const preview = target.form?.querySelector<HTMLElement>('.selected-attachments');
+    const historyFiles = target.form
+      ? Array.from(target.form.querySelectorAll<HTMLInputElement>(
+        '[name="inventoryImages"], [name="inventoryHistoryReports"]',
+      )).flatMap((input) => Array.from(input.files ?? []))
+      : files;
+    const preview = target.closest<HTMLElement>('.inventory-upload-section')
+      ?.querySelector<HTMLElement>('.selected-attachments');
     if (preview) {
       preview.replaceChildren();
-      const error = validateInventoryAttachments(files, kind, existingCount);
+      const error = validateInventoryAttachments(kind === 'history' ? historyFiles : files, kind, existingCount);
       if (error) {
         preview.textContent = error;
         preview.classList.add('attachment-error');

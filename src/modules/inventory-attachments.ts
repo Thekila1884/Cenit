@@ -4,12 +4,16 @@ export type InventoryAttachmentKind = 'reports' | 'history';
 
 export const MAX_INVENTORY_ATTACHMENTS = 5;
 export const MAX_INVENTORY_ATTACHMENT_SIZE = 20 * 1024 * 1024;
-export const INVENTORY_REPORT_ACCEPT = [
-  '.jpg', '.jpeg', '.png', '.gif', '.webp',
+const inventoryReportFileAccepts = [
   '.mp4', '.webm', '.mov',
   '.pdf', '.txt', '.csv', '.rtf',
   '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
   '.odt', '.ods', '.odp',
+];
+export const INVENTORY_HISTORY_REPORT_ACCEPT = inventoryReportFileAccepts.join(',');
+export const INVENTORY_REPORT_ACCEPT = [
+  '.jpg', '.jpeg', '.png', '.gif', '.webp',
+  ...inventoryReportFileAccepts,
 ].join(',');
 export const INVENTORY_HISTORY_IMAGE_ACCEPT = '.jpg,.jpeg,.png,.gif,.webp';
 
@@ -41,9 +45,9 @@ const reportContentTypes: Record<string, string> = {
   odp: 'application/vnd.oasis.opendocument.presentation',
 };
 
-export function inventoryAttachmentContentType(file: File, kind: InventoryAttachmentKind) {
+export function inventoryAttachmentContentType(file: File) {
   const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
-  const contentType = (kind === 'history' ? imageContentTypes : reportContentTypes)[extension];
+  const contentType = reportContentTypes[extension];
   return contentType && (!file.type || file.type === contentType) ? contentType : null;
 }
 
@@ -53,7 +57,7 @@ export function validateInventoryAttachments(
   existingCount = 0,
 ): string | null {
   if (existingCount + files.length > MAX_INVENTORY_ATTACHMENTS) {
-    return `Puedes guardar hasta ${MAX_INVENTORY_ATTACHMENTS} ${kind === 'history' ? 'imágenes por entrada' : 'reportes por equipo'}.`;
+    return `Puedes guardar hasta ${MAX_INVENTORY_ATTACHMENTS} ${kind === 'history' ? 'archivos adjuntos por entrada' : 'reportes por equipo'}.`;
   }
   for (const file of files) {
     if (!file.name || file.name.length > 255) {
@@ -62,9 +66,9 @@ export function validateInventoryAttachments(
     if (file.size <= 0 || file.size > MAX_INVENTORY_ATTACHMENT_SIZE) {
       return `Cada archivo debe pesar como máximo 20 MB: ${file.name}`;
     }
-    if (!inventoryAttachmentContentType(file, kind)) {
+    if (!inventoryAttachmentContentType(file)) {
       return kind === 'history'
-        ? `Solo se permiten imágenes JPEG, PNG, GIF o WebP en la bitácora: ${file.name}`
+        ? `El tipo de archivo no está permitido en la bitácora: ${file.name}`
         : `El tipo de reporte no está permitido: ${file.name}`;
     }
   }

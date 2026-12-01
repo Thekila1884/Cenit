@@ -50,11 +50,11 @@ function requireAssetAccess(assetSnapshot, user, requireStaff) {
   }
 }
 
-function validateFiles(files, kind) {
+function validateFiles(files) {
   if (!Array.isArray(files) || files.length < 1 || files.length > maxAttachments) {
     throw new HttpError(400, `Puedes adjuntar hasta ${maxAttachments} archivos por registro.`);
   }
-  const allowedTypes = kind === 'history' ? imageTypes : reportTypes;
+  const allowedTypes = reportTypes;
   for (const file of files) {
     if (!file || typeof file.name !== 'string' || !file.name.trim() || file.name.length > 255
       || !Number.isInteger(file.size) || file.size < 1 || file.size > maxAttachmentSize
@@ -89,7 +89,7 @@ async function createUploads(data, user, assetSnapshot, storage) {
     if ((await historyRef.get()).exists) throw new HttpError(409, 'La entrada de bitácora ya existe.');
   }
 
-  validateFiles(files, kind);
+  validateFiles(files);
   const uploads = [];
   for (const [index, file] of files.entries()) {
     const path = attachmentPath(user.companyId, assetSnapshot.id, kind, recordId, user.uid, `${batchId}-${index}`);
@@ -115,7 +115,7 @@ async function deleteUploads(data, user, assetSnapshot, storage) {
       throw new HttpError(409, 'No se pueden eliminar reportes guardados en el equipo.');
     }
   } else if ((await assetSnapshot.ref.collection('history').doc(recordId).get()).exists) {
-    throw new HttpError(409, 'No se pueden eliminar imágenes de una entrada guardada.');
+    throw new HttpError(409, 'No se pueden eliminar archivos de una entrada guardada.');
   }
 
   if (paths.some((path, index) => path !== attachmentPath(
@@ -157,7 +157,7 @@ async function createDownload(data, user, assetSnapshot, storage) {
     ? path.slice(recordPrefix.length)
     : '';
   const validIdentity = /^[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,128}$/.test(fileIdentity);
-  const allowedTypes = kind === 'history' ? imageTypes : reportTypes;
+  const allowedTypes = reportTypes;
   if (!attachment || !validIdentity || !allowedTypes.has(attachment.contentType)) {
     throw new HttpError(403, 'No tienes acceso a este archivo.');
   }

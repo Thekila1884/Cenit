@@ -2,6 +2,7 @@ import { escapeHtml } from './escape-html';
 import { formatAttachmentSize } from './ticket-attachments';
 import {
   INVENTORY_HISTORY_IMAGE_ACCEPT,
+  INVENTORY_HISTORY_REPORT_ACCEPT,
   INVENTORY_REPORT_ACCEPT,
   MAX_INVENTORY_ATTACHMENTS,
 } from './inventory-attachments';
@@ -466,12 +467,24 @@ export function renderInventoryDetailDialog(
               <label>Fecha<input name="date" type="date" required value="${localDateValue()}"></label>
             </div>
             <label>Detalle<textarea name="description" rows="2" maxlength="500" required placeholder="Trabajo realizado, observaciones o próximos pasos"></textarea></label>
-            <label class="inventory-file-picker ${attachmentsAvailable ? '' : 'inventory-file-picker-disabled'}">
-              <span aria-hidden="true">＋</span><span>Adjuntar imágenes</span>
-              <input name="inventoryImages" type="file" multiple accept="${INVENTORY_HISTORY_IMAGE_ACCEPT}" ${attachmentsAvailable ? '' : 'disabled'} aria-label="Adjuntar imágenes a la bitácora">
-            </label>
-            <small class="muted">${attachmentsAvailable ? 'Hasta 5 imágenes JPEG, PNG, GIF o WebP; 20 MB por archivo.' : 'Adjuntos no configurados en este proyecto.'}</small>
-            <div class="selected-attachments" aria-live="polite"></div>
+            <section class="inventory-upload-section">
+              <div><h3>Imágenes de la bitácora</h3><p class="muted">Adjunta fotos del equipo o del trabajo realizado.</p></div>
+              <label class="inventory-file-picker ${attachmentsAvailable ? '' : 'inventory-file-picker-disabled'}">
+                <span aria-hidden="true">＋</span><span>Adjuntar imágenes</span>
+                <input name="inventoryImages" type="file" multiple accept="${INVENTORY_HISTORY_IMAGE_ACCEPT}" ${attachmentsAvailable ? '' : 'disabled'} aria-label="Adjuntar imágenes a la bitácora">
+              </label>
+              <small class="muted">${attachmentsAvailable ? 'JPEG, PNG, GIF o WebP; comparte el límite de 5 archivos y 20 MB por archivo.' : 'Adjuntos no configurados en este proyecto.'}</small>
+              <div class="selected-attachments" aria-live="polite"></div>
+            </section>
+            <section class="inventory-upload-section">
+              <div><h3>Reportes y documentos</h3><p class="muted">Adjunta informes, documentos o videos para guardarlos en esta entrada del historial.</p></div>
+              <label class="inventory-file-picker ${attachmentsAvailable ? '' : 'inventory-file-picker-disabled'}">
+                <span aria-hidden="true">＋</span><span>Adjuntar reportes</span>
+                <input name="inventoryHistoryReports" type="file" multiple accept="${INVENTORY_HISTORY_REPORT_ACCEPT}" ${attachmentsAvailable ? '' : 'disabled'} aria-label="Adjuntar reportes a la bitácora">
+              </label>
+              <small class="muted">${attachmentsAvailable ? 'PDF, hojas de cálculo, documentos y videos MP4, WebM o MOV; comparte el límite de 5 archivos y 20 MB por archivo.' : 'Adjuntos no configurados en este proyecto.'}</small>
+              <div class="selected-attachments" aria-live="polite"></div>
+            </section>
             <button class="button secondary compact-button" type="submit">Guardar en bitácora</button>
           </form>` : ''}
           <section class="inventory-history"><h3>Bitácora del equipo</h3>${history.length ? `<ol>${history.map((entry) => `
