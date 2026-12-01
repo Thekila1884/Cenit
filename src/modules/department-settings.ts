@@ -10,10 +10,8 @@ export function parseDepartments(value: unknown): string[] {
 }
 
 export function departmentsFromForm(form: HTMLFormElement): string[] {
-  const value = new FormData(form).get('departments');
-  const departments = String(value ?? '')
-    .split(/\r?\n/)
-    .map((department) => department.trim())
+  const departments = Array.from(form.querySelectorAll<HTMLInputElement>('[data-department-field]'))
+    .map((field) => field.value.trim())
     .filter(Boolean);
   return validateDepartments(departments);
 }

@@ -45,7 +45,7 @@ import {
   type AuthenticatedRoute,
 } from './modules/router';
 import { isSalesPlanId, renderSalesContactDialog, type SalesPlanId } from './modules/sales-view';
-import { renderTeamEditor, renderTicketSettings } from './modules/settings-view';
+import { renderDepartmentField, renderTeamEditor, renderTicketSettings } from './modules/settings-view';
 import { renderNewTicketDialog, renderTicketDetailDialog, renderTicketRows } from './modules/ticket-view';
 import {
   INVENTORY_STATUS_LABELS,
@@ -2307,6 +2307,22 @@ root.addEventListener('click', async (event) => {
     }
   } else if (action === 'remove-ticket-team') {
     button.closest('[data-ticket-team-editor]')?.remove();
+  } else if (action === 'add-department') {
+    const form = button.closest<HTMLFormElement>('#department-settings-form');
+    const fields = form?.querySelector<HTMLElement>('[data-department-fields]');
+    if (form && fields) {
+      const currentCount = fields.querySelectorAll('[data-department-field]').length;
+      if (currentCount >= 50) return showToast('Puedes configurar hasta 50 departamentos.');
+      fields.insertAdjacentHTML('beforeend', renderDepartmentField(''));
+      fields.querySelector<HTMLInputElement>('.department-field:last-child [data-department-field]')?.focus();
+      button.disabled = fields.querySelectorAll('[data-department-field]').length >= 50;
+    }
+  } else if (action === 'remove-department') {
+    const form = button.closest<HTMLFormElement>('#department-settings-form');
+    button.closest('.department-field')?.remove();
+    const fields = form?.querySelector<HTMLElement>('[data-department-fields]');
+    const addButton = form?.querySelector<HTMLButtonElement>('[data-action="add-department"]');
+    if (fields && addButton) addButton.disabled = fields.querySelectorAll('[data-department-field]').length >= 50;
   } else if (action === 'add-ticket-category') {
     ticketCategories.push({ name: '', types: [{ name: '', issues: [''] }] });
     expandedTicketCategoryIndex = ticketCategories.length - 1;

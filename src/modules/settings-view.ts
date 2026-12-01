@@ -7,6 +7,14 @@ import type {
   UserProfile,
 } from '../types';
 
+export function renderDepartmentField(department: string) {
+  return `
+    <div class="department-field">
+      <label>Departamento<input name="department" data-department-field maxlength="80" value="${escapeHtml(department)}" placeholder="Ej. Soporte TI"></label>
+      <button class="button secondary compact-button" type="button" data-action="remove-department" aria-label="Quitar departamento ${escapeHtml(department || 'nuevo')}">Quitar</button>
+    </div>`;
+}
+
 function renderIssue(
   categoryIndex: number,
   typeIndex: number,
@@ -86,8 +94,13 @@ export function renderTicketSettings(
         </summary>
         <div class="settings-section-body">
           <form id="department-settings-form" class="settings-form">
-            <label>Departamentos disponibles<textarea name="departments" rows="6" maxlength="4095" placeholder="Un departamento por línea">${escapeHtml(departments.join('\n'))}</textarea></label>
-            <p class="muted">Escribe un nombre por línea. Puedes configurar hasta 50 departamentos, de máximo 80 caracteres cada uno. Los cambios no alteran las asignaciones actuales.</p>
+            <div class="department-settings-fields">
+              <div class="department-field-list" data-department-fields>
+                ${departments.map((department) => renderDepartmentField(department)).join('')}
+              </div>
+              <button class="button secondary" type="button" data-action="add-department" ${departments.length >= 50 ? 'disabled' : ''}>＋ Agregar departamento</button>
+            </div>
+            <p class="muted">Agrega un departamento por campo. Puedes configurar hasta 50, de máximo 80 caracteres cada uno. Los cambios no alteran las asignaciones actuales.</p>
             <div class="settings-actions">
               <button class="button primary" type="submit">Guardar departamentos</button>
             </div>

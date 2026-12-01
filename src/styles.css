@@ -451,6 +451,11 @@ tbody tr:last-child td { border-bottom: 0; }
 .settings-section-body { display: grid; gap: 16px; padding: 0 16px 16px; }
 .settings-section[open] > .settings-section-summary { margin-bottom: 15px; border-bottom: 1px solid var(--line); }
 .settings-form { display: grid; gap: 16px; }
+.department-settings-fields { display: grid; justify-items: start; gap: 10px; }
+.department-field-list { display: grid; width: 100%; gap: 9px; }
+.department-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.department-field label { display: grid; min-width: 0; gap: 7px; color: #44515d; font-size: 12px; font-weight: 600; }
+.department-field input { width: 100%; min-height: 41px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: white; font-size: 13px; font-weight: 400; }
 .ticket-category-editor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
 .ticket-category-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: white; }
 .ticket-category-summary { display: flex; min-height: 66px; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 15px; cursor: pointer; list-style: none; }
@@ -694,6 +699,8 @@ th { color: #bdc9d9; }
 .detail-grid strong, .ticket-category-summary strong { color: #e1e9f4; }
 .ticket-team-editor, .ticket-route-category { border-color: #465870; background: #202b3a; }
 .ticket-team-editor { background: #1a2532; }
+.department-field label { color: #d3dcea; }
+.department-field input { border-color: #53647b; color: #edf2f8; background: #1a2431; }
 .ticket-team-editor label, .ticket-route-targets label { color: #d1dbea; }
 .ticket-category-heading input, .ticket-type-editor input, .ticket-type-editor textarea, .ticket-type-editor select {
   border-color: #53647b;
