@@ -77,8 +77,10 @@ import {
   pruneTicketRouting,
   routeForTicket,
   ticketAssigneeIds,
+  ticketRoutingFromClassificationForm,
   ticketRoutingFromForm,
   ticketRoutingToMap,
+  ticketRoutingWithAssignee,
   ticketTeamsFromForm,
   ticketTeamsToMap,
 } from './modules/ticket-flow';
@@ -1342,7 +1344,7 @@ async function handleTicketRoutingSave(form: HTMLFormElement) {
   if (!profile || !isAdmin()) return;
   let routing: TicketRoutingMap;
   try {
-    routing = ticketRoutingFromForm(form, ticketCategories, ticketTeams, users);
+    routing = ticketRoutingFromForm(form, ticketCategories, ticketTeams, users, ticketRouting);
   } catch (error) {
     showToast(errorText(error));
     return;
@@ -1473,13 +1475,14 @@ async function handleTicketCreate(form: HTMLFormElement) {
 async function handleTicketSettingsSave(form: HTMLFormElement) {
   if (!profile || !isAdmin()) return;
   let categories: TicketCategoryOption[];
+  let routing: TicketRoutingMap;
   try {
     categories = ticketCategoriesFromForm(form, ticketCategories);
+    routing = ticketRoutingFromClassificationForm(form, categories, ticketTeams, users, ticketRouting);
   } catch (error) {
     showToast(errorText(error));
     return;
   }
-  const routing = pruneTicketRouting(ticketRouting, categories, ticketTeams, users);
   setBusy(true);
   try {
     await setDoc(doc(db, 'companySettings', profile.companyId), {
@@ -2079,11 +2082,11 @@ root.addEventListener('input', (event) => {
     const type = ticketCategories[categoryIndex]?.types[typeIndex];
     if (type) type.name = target.value;
   }
-  if (target instanceof HTMLTextAreaElement && target.dataset.ticketIssues) {
-    const [categoryIndex, typeIndex] = target.dataset.ticketIssues.split(':').map(Number);
+  if (target instanceof HTMLInputElement && target.dataset.ticketIssue) {
+    const [categoryIndex, typeIndex, issueIndex] = target.dataset.ticketIssue.split(':').map(Number);
     const type = ticketCategories[categoryIndex]?.types[typeIndex];
-    if (type) {
-      type.issues = target.value.split(/\r?\n/).map((issue) => issue.trim()).filter(Boolean);
+    if (type && Number.isInteger(issueIndex) && issueIndex >= 0 && issueIndex < type.issues.length) {
+      type.issues[issueIndex] = target.value;
     }
   }
 });
@@ -2119,6 +2122,22 @@ root.addEventListener('change', (event) => {
     }
   }
   if (!(target instanceof HTMLSelectElement)) return;
+  if (target.dataset.ticketIssueAssignee) {
+    const [categoryIndex, typeIndex, issueIndex] = target.dataset.ticketIssueAssignee.split(':').map(Number);
+    const category = ticketCategories[categoryIndex];
+    const type = category?.types[typeIndex];
+    const issue = type?.issues[issueIndex];
+    if (category && type && issue !== undefined) {
+      ticketRouting = ticketRoutingWithAssignee(
+        ticketRouting,
+        category.name,
+        type.name,
+        issue,
+        target.value,
+      );
+    }
+    return;
+  }
   if (target.id === 'status-filter') {
     statusFilter = target.value as TicketStatus | '';
     const list = root!.querySelector('.ticket-list, .empty-state');
@@ -2305,6 +2324,29 @@ root.addEventListener('click', async (event) => {
     if (Number.isInteger(index) && ticketCategories[index]) {
       ticketCategories[index].types.push({ name: '', issues: [''] });
       expandedTicketCategoryIndex = index;
+      renderApp();
+    }
+  } else if (action === 'add-ticket-issue') {
+    const categoryIndex = Number(button.dataset.categoryIndex);
+    const typeIndex = Number(button.dataset.typeIndex);
+    const type = ticketCategories[categoryIndex]?.types[typeIndex];
+    if (type) {
+      if (type.issues.length >= 50) return showToast('Puedes agregar hasta 50 fallas por tipo.');
+      type.issues.push('');
+      expandedTicketCategoryIndex = categoryIndex;
+      renderApp();
+      const inputs = root!.querySelectorAll<HTMLInputElement>(`[data-ticket-issue^="${categoryIndex}:${typeIndex}:"]`);
+      inputs.item(inputs.length - 1)?.focus();
+    }
+  } else if (action === 'remove-ticket-issue') {
+    const categoryIndex = Number(button.dataset.categoryIndex);
+    const typeIndex = Number(button.dataset.typeIndex);
+    const issueIndex = Number(button.dataset.issueIndex);
+    const type = ticketCategories[categoryIndex]?.types[typeIndex];
+    if (type && Number.isInteger(issueIndex) && issueIndex >= 0 && issueIndex < type.issues.length) {
+      if (type.issues.length <= 1) return showToast('Cada tipo debe tener al menos una falla.');
+      type.issues.splice(issueIndex, 1);
+      expandedTicketCategoryIndex = categoryIndex;
       renderApp();
     }
   } else if (action === 'remove-ticket-type') {

@@ -109,6 +109,7 @@ export function ticketRoutingFromForm(
   categories: TicketCategoryOption[],
   teams: TicketTeam[],
   users: UserProfile[],
+  existingRouting: TicketRoutingMap = {},
 ): TicketRoutingMap {
   const validTeamIds = new Set(teams.map((team) => team.id));
   const validUserIds = new Set(users.filter(isSupportUser).map((user) => user.uid));
@@ -119,9 +120,9 @@ export function ticketRoutingFromForm(
       type.issues.forEach((issue, issueIndex) => {
         const key = `${categoryIndex}-${typeIndex}-${issueIndex}`;
         const teamSelect = form.querySelector<HTMLSelectElement>(`[name="route-teams-${key}"]`);
-        const userSelect = form.querySelector<HTMLSelectElement>(`[name="route-users-${key}"]`);
         const teamIds = unique(Array.from(teamSelect?.selectedOptions ?? [], (option) => option.value));
-        const userIds = unique(Array.from(userSelect?.selectedOptions ?? [], (option) => option.value));
+        const userIds = unique(existingRouting[category.name]?.[type.name]?.[issue]?.userIds
+          .filter((id) => validUserIds.has(id)) ?? []);
         if (teamIds.length > maxTargetsPerRoute || userIds.length > maxTargetsPerRoute
           || teamIds.some((id) => !validTeamIds.has(id))
           || userIds.some((id) => !validUserIds.has(id))) {
@@ -135,6 +136,70 @@ export function ticketRoutingFromForm(
     });
   });
   return routing;
+}
+
+export function ticketRoutingFromClassificationForm(
+  form: HTMLFormElement,
+  categories: TicketCategoryOption[],
+  teams: TicketTeam[],
+  users: UserProfile[],
+  existingRouting: TicketRoutingMap,
+): TicketRoutingMap {
+  const validTeamIds = new Set(teams.map((team) => team.id));
+  const validUserIds = new Set(users.filter(isSupportUser).map((user) => user.uid));
+  const routing: TicketRoutingMap = {};
+
+  categories.forEach((category, categoryIndex) => {
+    category.types.forEach((type, typeIndex) => {
+      type.issues.forEach((issue, issueIndex) => {
+        const key = `category-${categoryIndex}-type-${typeIndex}-issue-${issueIndex}-assignee`;
+        const assigneeSelect = form.querySelector<HTMLSelectElement>(`[name="${key}"]`);
+        const userId = assigneeSelect?.value ?? '';
+        const teamIds = existingRouting[category.name]?.[type.name]?.[issue]?.teamIds
+          .filter((id) => validTeamIds.has(id)) ?? [];
+        if (userId && !validUserIds.has(userId)) {
+          throw new Error('Selecciona una persona de soporte activa para cada falla.');
+        }
+        const userIds = userId ? [userId] : [];
+        if (teamIds.length || userIds.length) {
+          routing[category.name] ??= {};
+          routing[category.name][type.name] ??= {};
+          routing[category.name][type.name][issue] = { teamIds, userIds };
+        }
+      });
+    });
+  });
+  return routing;
+}
+
+export function ticketRoutingWithAssignee(
+  routing: TicketRoutingMap,
+  category: string,
+  type: string,
+  issue: string,
+  userId: string,
+): TicketRoutingMap {
+  const nextRouting = { ...routing };
+  const categoryRoutes = { ...(routing[category] ?? {}) };
+  const typeRoutes = { ...(categoryRoutes[type] ?? {}) };
+  const currentRule = typeRoutes[issue];
+  const userIds = userId ? [userId] : [];
+
+  if (currentRule?.teamIds.length || userIds.length) {
+    typeRoutes[issue] = {
+      teamIds: currentRule?.teamIds ?? [],
+      userIds,
+    };
+  } else {
+    delete typeRoutes[issue];
+  }
+
+  if (Object.keys(typeRoutes).length) categoryRoutes[type] = typeRoutes;
+  else delete categoryRoutes[type];
+  if (Object.keys(categoryRoutes).length) nextRouting[category] = categoryRoutes;
+  else delete nextRouting[category];
+
+  return nextRouting;
 }
 
 export function pruneTicketRouting(

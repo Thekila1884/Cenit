@@ -75,13 +75,17 @@ export function ticketCategoriesFromForm(form: HTMLFormElement, current: TicketC
   const data = new FormData(form);
   const categories = current.map((category, categoryIndex) => ({
     name: String(data.get(`category-${categoryIndex}-name`) ?? ''),
-    types: category.types.map((_, typeIndex) => ({
-      name: String(data.get(`category-${categoryIndex}-type-${typeIndex}-name`) ?? ''),
-      issues: String(data.get(`category-${categoryIndex}-type-${typeIndex}-issues`) ?? '')
-        .split(/\r?\n/)
-        .map((issue) => issue.trim())
-        .filter(Boolean),
-    })),
+    types: category.types.map((_, typeIndex) => {
+      const issuePrefix = `${categoryIndex}:${typeIndex}:`;
+      const issues = Array.from(form.querySelectorAll<HTMLInputElement>('[data-ticket-issue]'))
+        .filter((input) => input.dataset.ticketIssue?.startsWith(issuePrefix))
+        .map((input) => input.value.trim())
+        .filter(Boolean);
+      return {
+        name: String(data.get(`category-${categoryIndex}-type-${typeIndex}-name`) ?? ''),
+        issues,
+      };
+    }),
   }));
   validateTicketCategories(categories);
   return categories.map((category) => ({

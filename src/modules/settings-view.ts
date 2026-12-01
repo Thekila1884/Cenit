@@ -7,11 +7,57 @@ import type {
   UserProfile,
 } from '../types';
 
-function renderType(categoryIndex: number, typeIndex: number, type: TicketCategoryOption['types'][number]) {
+function renderIssue(
+  categoryIndex: number,
+  typeIndex: number,
+  issueIndex: number,
+  issue: string,
+  routing: TicketRoutingMap,
+  supportUsers: UserProfile[],
+  categoryName: string,
+  typeName: string,
+) {
+  const assignedUserId = routing[categoryName]?.[typeName]?.[issue]?.userIds[0] ?? '';
+  const key = `${categoryIndex}:${typeIndex}:${issueIndex}`;
+  return `
+    <div class="ticket-issue-editor">
+      <label>Falla<input name="category-${categoryIndex}-type-${typeIndex}-issue-${issueIndex}" data-ticket-issue="${key}" maxlength="80" required value="${escapeHtml(issue)}" placeholder="Ej. No enciende"></label>
+      <label>Responsable individual
+        <select name="category-${categoryIndex}-type-${typeIndex}-issue-${issueIndex}-assignee" data-ticket-issue-assignee="${key}">
+          <option value="">Sin responsable individual</option>
+          ${supportUsers.map((user) => `<option value="${escapeHtml(user.uid)}" ${assignedUserId === user.uid ? 'selected' : ''}>${escapeHtml(user.name)}</option>`).join('')}
+        </select>
+      </label>
+      <button class="button secondary compact-button" type="button" data-action="remove-ticket-issue" data-category-index="${categoryIndex}" data-type-index="${typeIndex}" data-issue-index="${issueIndex}" aria-label="Quitar falla ${escapeHtml(issue || 'nueva')}">Quitar</button>
+    </div>`;
+}
+
+function renderType(
+  categoryIndex: number,
+  typeIndex: number,
+  categoryName: string,
+  type: TicketCategoryOption['types'][number],
+  routing: TicketRoutingMap,
+  supportUsers: UserProfile[],
+) {
   return `
     <article class="ticket-type-editor">
       <label>Tipo<input name="category-${categoryIndex}-type-${typeIndex}-name" data-ticket-type-name="${categoryIndex}:${typeIndex}" maxlength="80" required value="${escapeHtml(type.name)}" placeholder="Ej. Mouse"></label>
-      <label>Fallas disponibles<textarea name="category-${categoryIndex}-type-${typeIndex}-issues" data-ticket-issues="${categoryIndex}:${typeIndex}" rows="3" required placeholder="Una opción por línea">${escapeHtml(type.issues.join('\n'))}</textarea></label>
+      <div class="ticket-issue-list">
+        <strong>Fallas disponibles</strong>
+        ${type.issues.map((issue, issueIndex) => renderIssue(
+          categoryIndex,
+          typeIndex,
+          issueIndex,
+          issue,
+          routing,
+          supportUsers,
+          categoryName,
+          type.name,
+        )).join('')}
+        <small class="muted">Si no asignas una persona, el equipo configurado para la falla se encargará.</small>
+      </div>
+      <button class="button secondary compact-button" type="button" data-action="add-ticket-issue" data-category-index="${categoryIndex}" data-type-index="${typeIndex}">＋ Agregar falla</button>
       <button class="button secondary compact-button" type="button" data-action="remove-ticket-type" data-category-index="${categoryIndex}" data-type-index="${typeIndex}">Quitar tipo</button>
     </article>`;
 }
@@ -68,7 +114,14 @@ export function renderTicketSettings(
                       <label>Categoría<input name="category-${categoryIndex}-name" data-ticket-category-name="${categoryIndex}" maxlength="80" required value="${escapeHtml(category.name)}" placeholder="Ej. Periféricos"></label>
                       <button class="button secondary compact-button" type="button" data-action="remove-ticket-category" data-category-index="${categoryIndex}">Quitar categoría</button>
                     </div>
-                    <div class="ticket-type-list">${category.types.map((type, typeIndex) => renderType(categoryIndex, typeIndex, type)).join('')}</div>
+                    <div class="ticket-type-list">${category.types.map((type, typeIndex) => renderType(
+                      categoryIndex,
+                      typeIndex,
+                      category.name,
+                      type,
+                      routing,
+                      supportUsers,
+                    )).join('')}</div>
                     <button class="button secondary compact-button" type="button" data-action="add-ticket-type" data-category-index="${categoryIndex}">＋ Agregar tipo</button>
                   </div>
                 </details>`).join('')}
@@ -97,7 +150,7 @@ export function renderTicketSettings(
             </div>
           </form>
           <form id="ticket-routing-form" class="settings-form">
-            <div class="ticket-flow-heading"><div><h3>Asignación por clasificación</h3><p class="muted">Puedes elegir varios equipos y personas para cada falla. Mantén Ctrl/Cmd al seleccionar varias opciones.</p></div></div>
+            <div class="ticket-flow-heading"><div><h3>Equipos responsables por falla</h3><p class="muted">El equipo seleccionado recibe el ticket cuando no se asigna una persona en la clasificación. Mantén Ctrl/Cmd para elegir varios equipos.</p></div></div>
             ${categories.map((category, categoryIndex) => `
               <details class="ticket-route-category">
                 <summary class="ticket-category-summary">
@@ -115,14 +168,9 @@ export function renderTicketSettings(
                           <article class="ticket-route-row">
                             <strong>${escapeHtml(issue)}</strong>
                             <div class="ticket-route-targets">
-                              <label>Equipos
+                              <label>Equipos de respaldo
                                 <select name="route-teams-${key}" multiple size="${Math.min(Math.max(teams.length, 2), 5)}" aria-label="Equipos para ${escapeHtml(category.name)} / ${escapeHtml(type.name)} / ${escapeHtml(issue)}">
                                   ${teams.map((team) => `<option value="${escapeHtml(team.id)}" ${rule?.teamIds.includes(team.id) ? 'selected' : ''}>${escapeHtml(team.name)}</option>`).join('')}
-                                </select>
-                              </label>
-                              <label>Personas
-                                <select name="route-users-${key}" multiple size="${Math.min(Math.max(supportUsers.length, 2), 5)}" aria-label="Personas para ${escapeHtml(category.name)} / ${escapeHtml(type.name)} / ${escapeHtml(issue)}">
-                                  ${supportUsers.map((user) => `<option value="${escapeHtml(user.uid)}" ${rule?.userIds.includes(user.uid) ? 'selected' : ''}>${escapeHtml(user.name)}</option>`).join('')}
                                 </select>
                               </label>
                             </div>
