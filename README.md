@@ -7,7 +7,7 @@ Base de la aplicación multiusuario de Cenit. La maqueta anterior se conserva en
 - Vite + TypeScript para la aplicación web.
 - Firebase Authentication para inicio de sesión con correo y contraseña.
 - Cloud Firestore para perfiles, tickets y comentarios.
-- Supabase Storage para adjuntos privados de conversaciones (hasta 5 por mensaje y 20 MB cada uno); las rutas de Vercel validan el usuario y el acceso al ticket antes de emitir enlaces temporales.
+- Supabase Storage para adjuntos privados al crear tickets y en conversaciones (hasta 5 por envío y 20 MB cada uno), incluidas imágenes y videos; las rutas de Vercel validan el usuario y el acceso al ticket antes de emitir enlaces temporales.
 - Rutas serverless de Vercel con Firebase Admin SDK para invitaciones y reportes; Resend envía correos de soporte y ventas.
 - Un claim `platformAdmin` independiente del rol del tenant protege la gestión global de empresas.
 - Los ID nuevos de empresa tienen 4 dígitos (incluyendo ceros iniciales); se conservan y aceptan los ID antiguos de 10 dígitos. Los custom claims y reglas de Firestore aíslan cada empresa.

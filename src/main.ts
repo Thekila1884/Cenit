@@ -11,7 +11,6 @@ import {
   type User,
 } from 'firebase/auth';
 import {
-  addDoc,
   collection,
   doc,
   getDoc,
@@ -108,6 +107,7 @@ import {
   type CompanySummary,
   type ErrorReport,
   type Ticket,
+  type TicketAttachment,
   type TicketCategoryOption,
   type TicketComment,
   type TicketRoutingMap,
@@ -293,6 +293,64 @@ async function postTicketAttachmentApi(payload: Record<string, unknown>): Promis
   }
   if (!isRecord(result)) throw new Error('El servicio de archivos respondió en un formato inesperado.');
   return result;
+}
+
+async function uploadTicketAttachments(
+  ticketId: string,
+  commentId: string,
+  files: File[],
+  companyId: string,
+  uid: string,
+  uploadedPaths: string[],
+): Promise<TicketAttachment[]> {
+  if (!supabaseStorage || !supabaseStorageBucket) {
+    throw new Error('Los adjuntos no están configurados. Define las variables de Supabase Storage.');
+  }
+  const uploadResults = await postTicketAttachmentApi({
+    action: 'create-upload',
+    ticketId,
+    commentId,
+    files: files.map((file) => ({
+      name: file.name,
+      contentType: ticketAttachmentContentType(file),
+      size: file.size,
+    })),
+  });
+  const uploads = Array.isArray(uploadResults.uploads) ? uploadResults.uploads : [];
+  if (uploads.length !== files.length) {
+    throw new Error('Supabase no preparó todos los archivos para la carga.');
+  }
+
+  const attachments: TicketAttachment[] = [];
+  for (const [index, file] of files.entries()) {
+    const contentType = ticketAttachmentContentType(file);
+    const upload = uploads[index];
+    const path = ticketAttachmentPath(companyId, ticketId, uid, `${commentId}-${index}`);
+    if (!contentType || !isRecord(upload) || upload.path !== path || typeof upload.token !== 'string') {
+      throw new Error(`No se pudo validar el archivo ${file.name}.`);
+    }
+    uploadedPaths.push(path);
+    const { error } = await supabaseStorage
+      .from(supabaseStorageBucket)
+      .uploadToSignedUrl(path, upload.token, file, { contentType, upsert: false });
+    if (error) throw error;
+    attachments.push({ path, name: file.name, contentType, size: file.size });
+  }
+  return attachments;
+}
+
+async function cleanupTicketAttachmentUploads(ticketId: string, commentId: string, paths: string[]) {
+  if (!paths.length) return;
+  try {
+    await postTicketAttachmentApi({
+      action: 'delete-uploads',
+      ticketId,
+      commentId,
+      paths,
+    });
+  } catch {
+    console.error('Could not remove uploaded ticket attachments after message failure', { ticketId });
+  }
 }
 
 async function sendVercelEmail(path: string, payload: Record<string, string>) {
@@ -711,7 +769,7 @@ async function renderNewTicket() {
     return;
   }
   const dialog = root!.querySelector<HTMLDialogElement>('#modal')!;
-  dialog.innerHTML = renderNewTicketDialog(today(), ticketCategories);
+  dialog.innerHTML = renderNewTicketDialog(today(), ticketCategories, Boolean(supabaseStorage && supabaseStorageBucket));
   dialog.showModal();
 }
 
@@ -1315,6 +1373,13 @@ async function handleTicketCreate(form: HTMLFormElement) {
   const data = new FormData(form);
   const title = String(data.get('title') ?? '').trim();
   if (!title) return;
+  const attachmentInput = form.querySelector<HTMLInputElement>('[name="attachments"]');
+  const files = Array.from(attachmentInput?.files ?? []);
+  const attachmentError = validateTicketAttachments(files);
+  if (attachmentError) return showToast(attachmentError);
+  if (files.length && (!supabaseStorage || !supabaseStorageBucket)) {
+    return showToast('Los adjuntos no están configurados. Define las variables de Supabase Storage.');
+  }
   const category = String(data.get('category') ?? '');
   const categoryType = String(data.get('categoryType') ?? '');
   const issue = String(data.get('issue') ?? '');
@@ -1328,8 +1393,15 @@ async function handleTicketCreate(form: HTMLFormElement) {
   const assignedToIds = route?.userIds ?? [];
   const assignedTeamIds = route?.teamIds ?? [];
   setBusy(true);
+  let ticketId = '';
+  let ticketCreated = false;
+  let attachmentsSaved = files.length === 0;
+  let attachmentCommentId = '';
+  const uploadedPaths: string[] = [];
   try {
-    await addDoc(collection(db, 'tickets'), {
+    const ticketRef = doc(collection(db, 'tickets'));
+    ticketId = ticketRef.id;
+    await setDoc(ticketRef, {
       companyId: profile.companyId,
       title,
       description: String(data.get('description') ?? '').trim(),
@@ -1348,11 +1420,50 @@ async function handleTicketCreate(form: HTMLFormElement) {
       updatedAt: serverTimestamp(),
       closedAt: null,
     });
+    ticketCreated = true;
+    if (files.length) {
+      const commentRef = doc(collection(db, 'tickets', ticketRef.id, 'comments'));
+      attachmentCommentId = commentRef.id;
+      const attachments = await uploadTicketAttachments(
+        ticketRef.id,
+        commentRef.id,
+        files,
+        profile.companyId,
+        currentUser.uid,
+        uploadedPaths,
+      );
+      await setDoc(commentRef, {
+        authorId: currentUser.uid,
+        authorName: profile.name,
+        text: '',
+        createdAt: serverTimestamp(),
+        attachments,
+      });
+      attachmentsSaved = true;
+    }
     root!.querySelector<HTMLDialogElement>('#modal')?.close();
     await loadTickets();
     renderApp();
-    showToast('Solicitud creada.');
+    showToast(files.length ? 'Solicitud creada con adjuntos.' : 'Solicitud creada.');
   } catch (error) {
+    if (ticketCreated) {
+      if (!attachmentsSaved) {
+        await cleanupTicketAttachmentUploads(ticketId, attachmentCommentId, uploadedPaths);
+      }
+      root!.querySelector<HTMLDialogElement>('#modal')?.close();
+      try {
+        await loadTickets();
+        renderApp();
+      } catch (refreshError) {
+        showToast(`La solicitud se creó, pero no se pudo actualizar la lista: ${errorText(refreshError)}`);
+        return;
+      }
+      const successMessage = files.length ? 'Solicitud creada con adjuntos.' : 'Solicitud creada.';
+      showToast(attachmentsSaved
+        ? successMessage
+        : `La solicitud se creó, pero no se pudieron guardar los adjuntos: ${errorText(error)}`);
+      return;
+    }
     showToast(errorText(error));
   } finally {
     setBusy(false);
@@ -1781,45 +1892,16 @@ async function handleComment(form: HTMLFormElement) {
   try {
     const commentRef = doc(collection(db, 'tickets', id, 'comments'));
     commentId = commentRef.id;
-    const attachments = [];
-    let uploadResults: Record<string, unknown> = {};
-    if (files.length) {
-      uploadResults = await postTicketAttachmentApi({
-        action: 'create-upload',
-        ticketId: id,
+    const attachments = files.length
+      ? await uploadTicketAttachments(
+        id,
         commentId,
-        files: files.map((file) => ({
-          name: file.name,
-          contentType: ticketAttachmentContentType(file),
-          size: file.size,
-        })),
-      });
-    }
-    const uploads = Array.isArray(uploadResults.uploads) ? uploadResults.uploads : [];
-    if (files.length && uploads.length !== files.length) {
-      throw new Error('Supabase no preparó todos los archivos para la carga.');
-    }
-
-    for (const [index, file] of files.entries()) {
-      const contentType = ticketAttachmentContentType(file);
-      const upload = uploads[index];
-      const path = ticketAttachmentPath(profile.companyId, id, currentUser.uid, `${commentId}-${index}`);
-      if (!contentType || !supabaseStorage || !supabaseStorageBucket
-        || !isRecord(upload) || upload.path !== path || typeof upload.token !== 'string') {
-        throw new Error(`No se pudo validar el archivo ${file.name}.`);
-      }
-      uploadedPaths.push(path);
-      const { error } = await supabaseStorage
-        .from(supabaseStorageBucket)
-        .uploadToSignedUrl(path, upload.token, file, { contentType, upsert: false });
-      if (error) throw error;
-      attachments.push({
-        path,
-        name: file.name,
-        contentType,
-        size: file.size,
-      });
-    }
+        files,
+        profile.companyId,
+        currentUser.uid,
+        uploadedPaths,
+      )
+      : [];
 
     await setDoc(commentRef, {
       authorId: currentUser.uid,
@@ -1832,18 +1914,7 @@ async function handleComment(form: HTMLFormElement) {
     await renderTicketDetail(id);
   } catch (error) {
     if (!commentSaved && uploadedPaths.length) {
-      try {
-        await postTicketAttachmentApi({
-          action: 'delete-uploads',
-          ticketId: id,
-          commentId,
-          paths: uploadedPaths,
-        });
-      } catch {
-        console.error('Could not remove uploaded ticket attachments after message failure', {
-          ticketId: id,
-        });
-      }
+      await cleanupTicketAttachmentUploads(id, commentId, uploadedPaths);
     }
     showToast(errorText(error));
   } finally {

@@ -24,12 +24,14 @@ beforeEach(async () => {
       setDoc(doc(db, 'companies/5678'), { active: true }),
       setDoc(doc(db, 'users/admin-1234'), {
         uid: 'admin-1234',
+        name: 'Admin Example',
         active: true,
         role: 'admin',
         companyId: '1234',
       }),
       setDoc(doc(db, 'users/agent-1234'), {
         uid: 'agent-1234',
+        name: 'Agent Example',
         active: true,
         role: 'agent',
         companyId: '1234',
@@ -142,4 +144,39 @@ test('rejects department catalog changes by non-admin tenant members', async () 
     departments: ['Finanzas'],
     updatedAt: serverTimestamp(),
   }, { merge: true }));
+});
+
+test('allows image and video attachments in a ticket conversation', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'tickets/ticket-123'), {
+      companyId: '1234',
+      createdBy: 'agent-1234',
+    });
+  });
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+
+  await assertSucceeds(setDoc(doc(agent, 'tickets/ticket-123/comments/comment-123'), {
+    authorId: 'agent-1234',
+    authorName: 'Agent Example',
+    text: '',
+    createdAt: serverTimestamp(),
+    attachments: [
+      {
+        path: 'ticket-attachments/1234/ticket-123/agent-1234/comment-123-0',
+        name: 'screen.png',
+        contentType: 'image/png',
+        size: 1024,
+      },
+      {
+        path: 'ticket-attachments/1234/ticket-123/agent-1234/comment-123-1',
+        name: 'clip.mp4',
+        contentType: 'video/mp4',
+        size: 4096,
+      },
+    ],
+  }));
 });

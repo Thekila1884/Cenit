@@ -53,7 +53,11 @@ export function renderTicketRows(
   }).join('')}</div>`;
 }
 
-export function renderNewTicketDialog(today: string, categories: TicketCategoryOption[]) {
+export function renderNewTicketDialog(
+  today: string,
+  categories: TicketCategoryOption[],
+  attachmentsAvailable: boolean,
+) {
   const firstCategory = categories[0];
   const firstType = firstCategory?.types[0];
   return `
@@ -68,6 +72,12 @@ export function renderNewTicketDialog(today: string, categories: TicketCategoryO
         <label>Prioridad<select name="priority">${Object.entries(PRIORITY_LABELS).map(([key, label]) => `<option value="${key}" ${key === 'media' ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
         <label>Fecha deseada<input name="dueDate" type="date" min="${today}" value="${today}"></label>
       </div>
+      <label class="attachment-picker ${attachmentsAvailable ? '' : 'attachment-picker-disabled'}">
+        <span aria-hidden="true">＋</span><span>Adjuntar imágenes, videos o documentos</span>
+        <input name="attachments" type="file" multiple accept="${TICKET_ATTACHMENT_ACCEPT}" ${attachmentsAvailable ? '' : 'disabled'} aria-label="Adjuntar imágenes, videos o documentos">
+      </label>
+      <small class="attachment-help">${attachmentsAvailable ? 'Hasta 5 archivos · 20 MB por archivo' : 'Adjuntos no configurados en este proyecto'}</small>
+      <div class="selected-attachments" aria-live="polite"></div>
       <div class="dialog-actions"><button class="button secondary" type="button" data-action="close-modal">Cancelar</button><button class="button primary" type="submit">Crear solicitud</button></div>
     </form>`;
 }
