@@ -1,4 +1,5 @@
 import { sendSupportEmail } from '../server/resend.js';
+import { notifyCompanyRecipients } from '../server/company-notifications.js';
 import { getFirebaseAdmin } from '../server/firebase-admin.js';
 import { HttpError } from '../server/http-error.js';
 import { isRateLimited, isSameOrigin, isValidEmail } from '../server/request-guards.js';
@@ -83,9 +84,30 @@ export default async function handler(request, response) {
     }
 
     await reportRef.update({ emailStatus: sent ? 'sent' : 'failed' });
+    let notificationsSent = true;
+    try {
+      await notifyCompanyRecipients(
+        { db, FieldValue },
+        {
+          companyId,
+          eventType: 'errorReport',
+          eventId: reportRef.id,
+          title: 'Nuevo reporte de error',
+          message: 'Se recibió un nuevo reporte de error.',
+          relatedRecordId: reportRef.id,
+        },
+      );
+    } catch (error) {
+      notificationsSent = false;
+      console.error('Vercel error-report notification failed', {
+        reportId: reportRef.id,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      });
+    }
     return response.status(200).json({
       saved: true,
       sent,
+      notificationsSent,
       reportId: reportRef.id,
       ...(sent ? {} : { message: 'El reporte se guardó, pero no se pudo enviar el correo.' }),
     });

@@ -1,6 +1,8 @@
 import { escapeHtml } from './escape-html';
 import { isSupportUser } from './ticket-flow';
+import { defaultCompanyNotificationSettings } from './notification-settings';
 import type {
+  CompanyNotificationSettings,
   TicketCategoryOption,
   TicketRoutingMap,
   TicketTeam,
@@ -81,8 +83,20 @@ export function renderTicketSettings(
   flowExpanded = false,
   departments: string[] = [],
   departmentsExpanded = false,
+  notificationSettings: CompanyNotificationSettings = defaultCompanyNotificationSettings(),
 ) {
   const supportUsers = users.filter(isSupportUser);
+  const eventOptions = [
+    ['newTicket', 'Nueva solicitud'],
+    ['newComment', 'Nuevo comentario o respuesta'],
+    ['assignment', 'Solicitud asignada o reasignada'],
+    ['statusChange', 'Cambio de estado'],
+    ['errorReport', 'Nuevo reporte de error'],
+  ] as const;
+  const channelOptions = [
+    ['email', 'Correo electrónico'],
+    ['inApp', 'Dentro de Cenit'],
+  ] as const;
   return `
     <section class="settings-panel">
       ${error ? `<div class="notice error" role="alert">${escapeHtml(error)}</div>` : ''}
@@ -195,6 +209,37 @@ export function renderTicketSettings(
             <div class="settings-actions">
               <button class="button primary" type="submit">Guardar flujo</button>
             </div>
+          </form>
+        </div>
+      </details>
+      <details class="settings-section" data-settings-section="notifications">
+        <summary class="settings-section-summary">
+          <span><strong>Notificaciones</strong><small>Elige quién recibe avisos de nuevas solicitudes, conversaciones y cambios.</small></span>
+          <span class="settings-count">${notificationSettings.userIds.length + notificationSettings.emails.length} destinatarios</span>
+          <span class="category-toggle" aria-hidden="true"></span>
+        </summary>
+        <div class="settings-section-body">
+          <form id="notification-settings-form" class="settings-form">
+            <fieldset class="notification-options">
+              <legend>Eventos</legend>
+              ${eventOptions.map(([key, label]) => `
+                <label class="notification-option"><input type="checkbox" name="event-${key}" ${notificationSettings.events[key] ? 'checked' : ''}><span>${label}</span></label>
+              `).join('')}
+            </fieldset>
+            <fieldset class="notification-options">
+              <legend>Canales</legend>
+              ${channelOptions.map(([key, label]) => `
+                <label class="notification-option"><input type="checkbox" name="channel-${key}" ${notificationSettings.channels[key] ? 'checked' : ''}><span>${label}</span></label>
+              `).join('')}
+            </fieldset>
+            <label>Usuarios de esta empresa
+              <select name="notificationUserIds" multiple size="${Math.min(Math.max(users.filter((user) => user.active).length, 2), 6)}" aria-label="Usuarios que recibirán notificaciones">
+                ${users.filter((user) => user.active).map((user) => `<option value="${escapeHtml(user.uid)}" ${notificationSettings.userIds.includes(user.uid) ? 'selected' : ''}>${escapeHtml(user.name)} · ${escapeHtml(user.email)}</option>`).join('')}
+              </select>
+            </label>
+            <label>Correos adicionales<textarea name="notificationEmails" rows="4" maxlength="7000" placeholder="persona@empresa.com&#10;Separa varios correos con comas o saltos de línea.">${escapeHtml(notificationSettings.emails.join('\n'))}</textarea></label>
+            <small class="muted">Solo usuarios activos de esta empresa recibirán avisos dentro de Cenit. Se permiten hasta 100 usuarios seleccionados y 25 correos adicionales. Sin destinatarios seleccionados no se enviarán avisos.</small>
+            <div class="settings-actions"><button class="button primary" type="submit">Guardar notificaciones</button></div>
           </form>
         </div>
       </details>

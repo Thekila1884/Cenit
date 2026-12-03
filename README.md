@@ -63,7 +63,7 @@ Requiere Node.js 24 para la aplicación y las herramientas de desarrollo. Cloud 
    npm run test:rules
    ```
 
-Las cabeceras HTTP de seguridad se definen en `vercel.json`. El MFA TOTP de administradores se verifica en las API administrativas, incluida la gestión global de empresas y las Cloud Functions callable opcionales; las rutas administrativas también comprueban que la sesión no haya sido revocada. Los secretos TOTP se almacenan cifrados y no se requiere Identity Platform. Configura `MFA_ENCRYPTION_KEY` en los entornos de Vercel como una clave aleatoria de 32 bytes codificada en Base64 (se puede generar localmente con `openssl rand -base64 32`). No guardes esa clave en el repositorio; consérvala estable y con una copia de respaldo segura. Si se pierde, soporte debe restablecer los factores para permitir un nuevo enrolamiento. Antes de desplegar las reglas que exigen MFA, publica primero el cliente y la API; el enrolamiento requiere correo verificado y reautenticación con contraseña. Las pruebas criptográficas y del control de plataforma se ejecutan con `node --test tests/admin-mfa.test.mjs tests/platform-auth.test.mjs`.
+Las cabeceras HTTP de seguridad se definen en `vercel.json`. El MFA TOTP de administradores se verifica en las API administrativas, incluida la gestión global de empresas y las Cloud Functions callable de invitación; las rutas administrativas también comprueban que la sesión no haya sido revocada. Los secretos TOTP se almacenan cifrados y no se requiere Identity Platform. Configura `MFA_ENCRYPTION_KEY` en los entornos de Vercel como una clave aleatoria de 32 bytes codificada en Base64 (se puede generar localmente con `openssl rand -base64 32`). No guardes esa clave en el repositorio; consérvala estable y con una copia de respaldo segura. Si se pierde, soporte debe restablecer los factores para permitir un nuevo enrolamiento. Antes de desplegar las reglas que exigen MFA, publica primero el cliente y la API; el enrolamiento requiere correo verificado y reautenticación con contraseña. Las pruebas criptográficas y del control de plataforma se ejecutan con `node --test tests/admin-mfa.test.mjs tests/platform-auth.test.mjs`.
 
 Para registrar otra empresa y su primer administrador, usa el script local con cuenta de servicio. Genera un ID único de 4 dígitos, crea la empresa y guarda el enlace de configuración de contraseña en `secrets/`:
 
@@ -95,7 +95,7 @@ Los administradores también pueden eliminar el acceso de usuarios de su empresa
 
 ## Reportar errores
 
-El botón **Reportar error** está disponible en el inicio de sesión y dentro del sistema. Una ruta de Vercel valida la empresa y, si hay sesión, el token; guarda el reporte con su `companyId` y envía el correo con Resend a `soporte@vendedores.site`. Los administradores solo pueden revisar reportes de su propia empresa. No se envían contraseñas.
+El botón **Reportar error** está disponible en el inicio de sesión y dentro del sistema. Una ruta de Vercel valida la empresa y, si hay sesión, el token; guarda el reporte con su `companyId` y envía el correo con Resend a `soporte@vendedores.site`. Si la empresa configuró destinatarios, también envía sus avisos de error por los canales seleccionados. Los administradores solo pueden revisar reportes de su propia empresa. No se envían contraseñas.
 
 En cada plan, **Contactar con ventas** abre un formulario con el plan seleccionado. Nombre y correo son obligatorios; empresa, teléfono y mensaje son opcionales. La solicitud se envía a `soporte@vendedores.site` desde una ruta de Vercel mediante Resend y no realiza cobros ni crea una compra automáticamente.
 
@@ -115,16 +115,17 @@ Las rutas de Vercel tienen límites básicos por instancia serverless; no son l�
 
 ## Despliegue
 
-Instala Firebase CLI, inicia sesión y selecciona el proyecto para desplegar las reglas e índices:
+Instala Firebase CLI e inicia sesión. Para desplegar las reglas del proyecto Cenit:
 
 ```sh
 firebase login
-firebase use --add
 npm run build
-npm run deploy:rules
+firebase deploy --only firestore:rules --project cenit-27ae2
 ```
 
-En Vercel, configura las variables de Resend y Firebase Admin indicadas arriba y despliega la aplicación. Configura los dominios autorizados de Authentication antes de habilitar usuarios. La aplicación web y sus rutas Vercel no requieren Cloud Functions; si también usas los endpoints callable existentes, despliega sus validaciones actualizadas con `npm run deploy:functions` (puede requerir el plan Blaze).
+En Vercel, configura las variables de Resend y Firebase Admin indicadas arriba y despliega la aplicación. Configura los dominios autorizados de Authentication antes de habilitar usuarios. Las notificaciones de solicitudes, comentarios, asignaciones, cambios de estado y reportes de error se procesan desde las rutas de Vercel; los correos se envían mediante Resend usando `RESEND_API_KEY` y `RESEND_FROM_EMAIL`. No se necesita configurar secretos de Resend ni desplegar disparadores de notificación en Firebase Functions. Las Cloud Functions callable preexistentes para invitaciones y reportes se mantienen sin cambios.
+
+`RESEND_FROM_EMAIL` es opcional; si no se configura, se usa `Cenit <soporte@vendedores.site>`, que debe estar verificado en Resend. Cada administrador de empresa elige los eventos, canales, usuarios y correos adicionales en **Configuración → Notificaciones**. Los avisos dentro de Cenit se consultan en **Notificaciones**.
 
 ## Datos
 
@@ -132,6 +133,8 @@ En Vercel, configura las variables de Resend y Firebase Admin indicadas arriba y
 - `users/{uid}`: perfil de usuario con `companyId`. La escritura desde el cliente está bloqueada.
 - `tickets/{ticketId}`: solicitud y estado operativo, siempre asociada a un `companyId`.
 - `companySettings/{companyId}`: categorías, equipos, reglas de asignación y usuarios de soporte de la empresa; lectura para miembros activos y escritura exclusiva de administradores del mismo tenant.
+- `companyNotificationSettings/{companyId}`: eventos, canales y destinatarios configurados por el administrador de la empresa.
+- `users/{uid}/notifications/{notificationId}`: avisos privados creados por la API de Vercel; el usuario solo puede marcarlos como leídos.
 - `tickets/{ticketId}`: `assignedToIds` conserva las asignaciones directas múltiples y `assignedTeamIds` los equipos asignados; `assignedTo` mantiene compatibilidad con el responsable principal.
 - `companies/{companyId}/inventoryAssets/{assetId}`: activos por empresa y bitácora inmutable en `history`; lectura de todo el inventario para soporte y solo de los activos asignados para usuarios.
 - `companies/{companyId}/inventoryCategories/{categoryId}` y `inventoryLocations/{locationId}`: clasificaciones y ubicaciones del inventario. Los cambios de categorías quedan registrados en su subcolección `history`.

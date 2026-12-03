@@ -1,4 +1,4 @@
-export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'settings' | 'inventory';
+export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'settings' | 'inventory' | 'notifications';
 export type AppRoute = AuthenticatedRoute | 'home' | 'login';
 
 const routePaths: Record<AppRoute, string> = {
@@ -12,6 +12,7 @@ const routePaths: Record<AppRoute, string> = {
   companies: '/platform/companies',
   settings: '/admin/settings',
   inventory: '/inventory',
+  notifications: '/notifications',
 };
 
 export function routeHref(route: AppRoute) {

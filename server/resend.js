@@ -1,7 +1,7 @@
 const recipient = 'soporte@vendedores.site';
 const defaultSender = 'Cenit <soporte@vendedores.site>';
 
-export async function sendEmail(to, subject, text, replyTo) {
+export async function sendEmail(to, subject, text, replyTo, idempotencyKey) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) throw new Error('RESEND_API_KEY no está configurada en Vercel.');
 
@@ -10,6 +10,7 @@ export async function sendEmail(to, subject, text, replyTo) {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     },
     body: JSON.stringify({
       from: process.env.RESEND_FROM_EMAIL || defaultSender,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 
 const projectId = 'demo-cenit-rules';
 let testEnvironment;
@@ -146,6 +146,108 @@ test('rejects department catalog changes by non-admin tenant members', async () 
   }, { merge: true }));
 });
 
+test('allows only tenant administrators to manage notification recipients and preferences', async () => {
+  const admin = testEnvironment.authenticatedContext('admin-1234', {
+    active: true,
+    role: 'admin',
+    companyId: '1234',
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now(),
+  }).firestore();
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const settings = {
+    events: {
+      newTicket: true,
+      newComment: true,
+      assignment: true,
+      statusChange: true,
+      errorReport: true,
+    },
+    channels: { email: true, inApp: true },
+    userIds: ['admin-1234'],
+    emails: ['alerts@example.com'],
+  };
+
+  await assertSucceeds(setDoc(doc(admin, 'companyNotificationSettings/1234'), {
+    companyId: '1234',
+    settings,
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(agent, 'companyNotificationSettings/1234'), {
+    companyId: '1234',
+    settings,
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(admin, 'companyNotificationSettings/5678'), {
+    companyId: '5678',
+    settings,
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(setDoc(doc(admin, 'companyNotificationSettings/1234'), {
+    companyId: '1234',
+    settings: { ...settings, channels: { email: 'yes', inApp: true } },
+    updatedAt: serverTimestamp(),
+  }));
+});
+
+test('users can read their own notifications and only mark them read', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'users/agent-1234/notifications/own'), {
+        companyId: '1234',
+        eventType: 'newTicket',
+        title: 'Nueva solicitud',
+        message: 'Se creó una solicitud.',
+        relatedRecordId: 'ticket-123',
+        read: false,
+        createdAt: serverTimestamp(),
+      }),
+      setDoc(doc(db, 'users/admin-1234/notifications/other'), {
+        companyId: '1234',
+        eventType: 'newTicket',
+        title: 'Nueva solicitud',
+        message: 'Se creó una solicitud.',
+        relatedRecordId: 'ticket-123',
+        read: false,
+        createdAt: serverTimestamp(),
+      }),
+    ]);
+  });
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+
+  await assertSucceeds(getDocs(query(
+    collection(agent, 'users/agent-1234/notifications'),
+    orderBy('createdAt', 'desc'),
+  )));
+  await assertSucceeds(getDoc(doc(agent, 'users/agent-1234/notifications/own')));
+  await assertFails(getDoc(doc(agent, 'users/admin-1234/notifications/other')));
+  await assertFails(setDoc(doc(agent, 'users/agent-1234/notifications/fake'), {
+    companyId: '1234',
+    eventType: 'newTicket',
+    title: 'Aviso falso',
+    message: 'No autorizado.',
+    relatedRecordId: 'ticket-123',
+    read: false,
+    createdAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(doc(agent, 'users/agent-1234/notifications/own'), {
+    read: true,
+    readAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(agent, 'users/agent-1234/notifications/own'), {
+    title: 'Contenido alterado',
+  }));
+});
+
 test('allows tenant admins to save bounded error report solutions only within their company', async () => {
   await testEnvironment.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
@@ -250,6 +352,64 @@ test('allows scoped error report image, document, and video attachments', async 
   }));
   await assertFails(updateDoc(doc(admin, 'errorReports/report-5678'), { attachments }));
   await assertFails(updateDoc(doc(agent, 'errorReports/report-1234'), { attachments }));
+});
+
+test('requires valid notification event markers for ticket status and assignment changes', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'companySettings/1234'), {
+        supportUserIds: ['agent-1234'],
+        ticketTeams: {},
+      }),
+      ...['status', 'assignment', 'missing-marker', 'priority'].map((id) => (
+        setDoc(doc(db, `tickets/${id}`), {
+          companyId: '1234',
+          status: 'abierto',
+          priority: 'media',
+          assignedTo: null,
+          assignedToIds: [],
+          assignedTeamIds: [],
+        })
+      )),
+    ]);
+  });
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const eventId = 'c0a80123-4567-489a-8abc-0123456789ab';
+
+  await assertSucceeds(updateDoc(doc(agent, 'tickets/status'), {
+    status: 'progreso',
+    closedAt: null,
+    updatedAt: serverTimestamp(),
+    lastNotificationEventId: eventId,
+    lastNotificationEventType: 'statusChange',
+    lastNotificationActorUid: 'agent-1234',
+  }));
+  await assertSucceeds(updateDoc(doc(agent, 'tickets/assignment'), {
+    assignedTo: 'agent-1234',
+    assignedToIds: ['agent-1234'],
+    assignedTeamIds: [],
+    updatedAt: serverTimestamp(),
+    lastNotificationEventId: eventId,
+    lastNotificationEventType: 'assignment',
+    lastNotificationActorUid: 'agent-1234',
+  }));
+  await assertFails(updateDoc(doc(agent, 'tickets/missing-marker'), {
+    status: 'progreso',
+    closedAt: null,
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(agent, 'tickets/priority'), {
+    priority: 'alta',
+    updatedAt: serverTimestamp(),
+    lastNotificationEventId: eventId,
+    lastNotificationEventType: 'statusChange',
+    lastNotificationActorUid: 'other-user',
+  }));
 });
 
 test('allows image and video attachments in a ticket conversation', async () => {

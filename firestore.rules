@@ -49,6 +49,33 @@ service cloud.firestore {
       return staff() && tenantMember(companyId);
     }
 
+    function validCompanyNotificationSettings(settings) {
+      return settings is map
+        && settings.keys().hasOnly(['events', 'channels', 'userIds', 'emails'])
+        && settings.keys().hasAll(['events', 'channels', 'userIds', 'emails'])
+        && settings.events is map
+        && settings.events.keys().hasOnly([
+          'newTicket', 'newComment', 'assignment', 'statusChange', 'errorReport'
+        ])
+        && settings.events.keys().hasAll([
+          'newTicket', 'newComment', 'assignment', 'statusChange', 'errorReport'
+        ])
+        && settings.events.newTicket is bool
+        && settings.events.newComment is bool
+        && settings.events.assignment is bool
+        && settings.events.statusChange is bool
+        && settings.events.errorReport is bool
+        && settings.channels is map
+        && settings.channels.keys().hasOnly(['email', 'inApp'])
+        && settings.channels.keys().hasAll(['email', 'inApp'])
+        && settings.channels.email is bool
+        && settings.channels.inApp is bool
+        && settings.userIds is list
+        && settings.userIds.size() <= 100
+        && settings.emails is list
+        && settings.emails.size() <= 25;
+    }
+
     function validInventoryAssignee(companyId) {
       let assigneeId = request.resource.data.assignedToUid;
       return assigneeId == null
@@ -349,6 +376,29 @@ service cloud.firestore {
           && assignedTeamIds.hasOnly(configuredTeams));
     }
 
+    function validTicketNotificationUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      let statusChanged = changed.hasAny(['status']);
+      let assignmentChanged = changed.hasAny(['assignedTo', 'assignedToIds', 'assignedTeamIds']);
+      let notificationFieldsChanged = changed.hasAny([
+        'lastNotificationEventId', 'lastNotificationEventType', 'lastNotificationActorUid'
+      ]);
+      return statusChanged || assignmentChanged
+        ? !(statusChanged && assignmentChanged)
+          && request.resource.data.keys().hasAll([
+            'lastNotificationEventId', 'lastNotificationEventType', 'lastNotificationActorUid'
+          ])
+          && request.resource.data.lastNotificationEventId is string
+          && request.resource.data.lastNotificationEventId.matches(
+            '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+          )
+          && request.resource.data.lastNotificationActorUid == request.auth.uid
+          && (statusChanged
+            ? request.resource.data.lastNotificationEventType == 'statusChange'
+            : request.resource.data.lastNotificationEventType == 'assignment')
+        : !notificationFieldsChanged;
+    }
+
     function validLegacyAssignee(assignedTo) {
       return assignedTo == null
         || (exists(/databases/$(database)/documents/users/$(assignedTo))
@@ -538,10 +588,34 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /companyNotificationSettings/{companyId} {
+      allow get: if administrator() && request.auth.token.companyId == companyId;
+      allow list: if false;
+      allow create, update: if administrator()
+        && request.auth.token.companyId == companyId
+        && request.resource.data.keys().hasOnly(['companyId', 'settings', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['companyId', 'settings', 'updatedAt'])
+        && request.resource.data.companyId == companyId
+        && validCompanyNotificationSettings(request.resource.data.settings)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
     match /users/{userId} {
       allow read: if tenantMember(resource.data.companyId)
         && (request.auth.uid == userId || staff());
       allow write: if false;
+
+      match /notifications/{notificationId} {
+        allow get, list: if activeUser() && request.auth.uid == userId;
+        allow create, delete: if false;
+        allow update: if activeUser()
+          && request.auth.uid == userId
+          && resource.data.read == false
+          && request.resource.data.read == true
+          && request.resource.data.readAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read', 'readAt']);
+      }
     }
 
     match /auditLogs/{auditLogId} {
@@ -562,7 +636,8 @@ service cloud.firestore {
         && request.resource.data.companyId == resource.data.companyId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'priority', 'assignedTo', 'assignedToIds', 'assignedTeamIds',
-          'updatedAt', 'closedAt'
+          'updatedAt', 'closedAt', 'lastNotificationEventId',
+          'lastNotificationEventType', 'lastNotificationActorUid'
         ])
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['closedAt'])
           || request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']))
@@ -573,6 +648,7 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && request.resource.data.status in ['abierto', 'progreso', 'revision', 'resuelto']
         && request.resource.data.priority in ['baja', 'media', 'alta', 'critica']
+        && validTicketNotificationUpdate()
         && validAssignee();
       allow delete: if administrator() && resource.data.companyId == request.auth.token.companyId;
 

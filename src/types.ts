@@ -25,6 +25,27 @@ export interface CompanySummary {
   createdAt: number | null;
 }
 
+export type NotificationEvent = 'newTicket' | 'newComment' | 'assignment' | 'statusChange' | 'errorReport';
+export type NotificationChannel = 'email' | 'inApp';
+
+export interface CompanyNotificationSettings {
+  events: Record<NotificationEvent, boolean>;
+  channels: Record<NotificationChannel, boolean>;
+  userIds: string[];
+  emails: string[];
+}
+
+export interface UserNotification {
+  id: string;
+  companyId: string;
+  eventType: NotificationEvent;
+  title: string;
+  message: string;
+  relatedRecordId: string;
+  read: boolean;
+  createdAt: Timestamp | null;
+}
+
 export interface Ticket {
   id: string;
   companyId: string;

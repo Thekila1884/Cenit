@@ -37,6 +37,7 @@ import {
 import { escapeHtml } from './modules/escape-html';
 import { renderHomeView } from './modules/home-view';
 import { renderCompanies } from './modules/companies-view';
+import { renderNotifications } from './modules/notifications-view';
 import {
   buildReportsCsv,
   renderErrorReportDialog,
@@ -53,6 +54,12 @@ import {
 } from './modules/router';
 import { isSalesPlanId, renderSalesContactDialog, type SalesPlanId } from './modules/sales-view';
 import { renderDepartmentField, renderTeamEditor, renderTicketSettings } from './modules/settings-view';
+import {
+  defaultCompanyNotificationSettings,
+  notificationEvents,
+  notificationSettingsFromForm,
+  parseCompanyNotificationSettings,
+} from './modules/notification-settings';
 import { renderNewTicketDialog, renderTicketDetailDialog, renderTicketRows } from './modules/ticket-view';
 import {
   INVENTORY_STATUS_LABELS,
@@ -126,7 +133,9 @@ import {
   type Priority,
   type Role,
   type CompanySummary,
+  type CompanyNotificationSettings,
   type ErrorReport,
+  type NotificationEvent,
   type Ticket,
   type TicketAttachment,
   type TicketCategoryOption,
@@ -135,6 +144,7 @@ import {
   type TicketTeam,
   type TicketStatus,
   type UserProfile,
+  type UserNotification,
 } from './types';
 
 const root = document.querySelector<HTMLDivElement>('#app');
@@ -160,6 +170,12 @@ let errorReportsView: ErrorReportsView = 'companies';
 let errorReportsCompanyFilter = '';
 let companies: CompanySummary[] = [];
 let companiesLoadError = '';
+let companyNotificationSettings: CompanyNotificationSettings = defaultCompanyNotificationSettings();
+let userNotifications: UserNotification[] = [];
+let notificationsLoadError = '';
+let notificationSubscription: Unsubscribe | null = null;
+let notificationSubscriptionUid = '';
+let notificationSubscriptionCompanyId = '';
 let activeView: AuthenticatedRoute = 'mine';
 let platformAdminAccess = false;
 let companyName = '';
@@ -290,6 +306,20 @@ async function postVercelApi(
     throw new Error('El servicio respondió en un formato inesperado.');
   }
   return result;
+}
+
+async function sendPlatformNotification(
+  eventType: 'newTicket' | 'newComment' | 'assignment' | 'statusChange',
+  ticketId: string,
+  extra: { commentId?: string; eventId?: string } = {},
+) {
+  if (!currentUser) throw new Error('Inicia sesión nuevamente para enviar la notificación.');
+  const result = await postVercelApi('/api/send-platform-notification', {
+    eventType,
+    ticketId,
+    ...extra,
+  }, await currentUser.getIdToken());
+  if (result.sent !== true) throw new Error('El servicio no confirmó el envío de la notificación.');
 }
 
 async function postTicketAttachmentApi(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -582,6 +612,13 @@ async function loadTicketSettings() {
     ticketTeams = snapshot.exists() ? parseTicketTeams(snapshot.get('ticketTeams')) : [];
     ticketRouting = snapshot.exists() ? parseTicketRouting(snapshot.get('ticketRouting')) : {};
     departments = snapshot.exists() ? parseDepartments(snapshot.get('departments')) : [];
+    companyNotificationSettings = defaultCompanyNotificationSettings();
+    if (isAdmin()) {
+      const notificationSnapshot = await getDoc(doc(db, 'companyNotificationSettings', profile.companyId));
+      if (notificationSnapshot.exists()) {
+        companyNotificationSettings = parseCompanyNotificationSettings(notificationSnapshot.get('settings'));
+      }
+    }
     ticketSettingsError = '';
   } catch (error) {
     ticketSettingsError = errorText(error);
@@ -589,7 +626,75 @@ async function loadTicketSettings() {
     ticketTeams = [];
     ticketRouting = {};
     departments = [];
+    companyNotificationSettings = defaultCompanyNotificationSettings();
   }
+}
+
+function stopNotificationListener() {
+  notificationSubscription?.();
+  notificationSubscription = null;
+  notificationSubscriptionUid = '';
+  notificationSubscriptionCompanyId = '';
+  userNotifications = [];
+  notificationsLoadError = '';
+}
+
+function updateNotificationBadge() {
+  const badge = root!.querySelector<HTMLElement>('[data-notification-count]');
+  if (!badge) return;
+  const unreadCount = userNotifications.filter((notification) => !notification.read).length;
+  badge.textContent = unreadCount ? String(unreadCount) : '';
+  badge.hidden = unreadCount === 0;
+}
+
+function startNotificationListener() {
+  if (!profile || !currentUser
+    || (notificationSubscriptionUid === currentUser.uid
+      && notificationSubscriptionCompanyId === profile.companyId)) return;
+  stopNotificationListener();
+  notificationSubscriptionUid = currentUser.uid;
+  notificationSubscriptionCompanyId = profile.companyId;
+  const notificationsQuery = query(
+    collection(db, 'users', currentUser.uid, 'notifications'),
+    orderBy('createdAt', 'desc'),
+  );
+  notificationSubscription = onSnapshot(notificationsQuery, (snapshot) => {
+    try {
+      userNotifications = snapshot.docs.map((item) => {
+        const data = item.data();
+        if (typeof data.companyId !== 'string'
+          || data.companyId !== profile?.companyId
+          || typeof data.eventType !== 'string'
+          || !notificationEvents.includes(data.eventType as NotificationEvent)
+          || typeof data.title !== 'string'
+          || typeof data.message !== 'string'
+          || typeof data.relatedRecordId !== 'string'
+          || typeof data.read !== 'boolean'
+          || (data.createdAt !== null && !(data.createdAt instanceof Timestamp))) {
+          throw new Error('La lista de notificaciones contiene datos no válidos.');
+        }
+        return {
+          id: item.id,
+          companyId: data.companyId,
+          eventType: data.eventType as NotificationEvent,
+          title: data.title,
+          message: data.message,
+          relatedRecordId: data.relatedRecordId,
+          read: data.read,
+          createdAt: data.createdAt,
+        };
+      });
+      notificationsLoadError = '';
+    } catch (error) {
+      userNotifications = [];
+      notificationsLoadError = errorText(error);
+    }
+    if (activeView === 'notifications') renderApp();
+    else updateNotificationBadge();
+  }, (error) => {
+    notificationsLoadError = errorText(error);
+    if (activeView === 'notifications') renderApp();
+  });
 }
 
 function supportUserIds() {
@@ -831,6 +936,8 @@ function renderApp() {
       ? 'Gestión de empresas'
     : activeView === 'settings'
     ? 'Configuración'
+    : activeView === 'notifications'
+      ? 'Notificaciones'
     : activeView === 'inventory'
       ? 'Inventario'
     : activeView === 'users'
@@ -849,6 +956,8 @@ function renderApp() {
       ? 'Crea empresas y administra su suscripción y acceso.'
     : activeView === 'settings'
       ? 'Administra categorías, equipos y asignación automática de tickets en tu empresa.'
+    : activeView === 'notifications'
+      ? 'Consulta los avisos sobre solicitudes, conversaciones y cambios.'
     : activeView === 'inventory'
       ? 'Consulta equipos, responsables, ubicaciones y mantenimiento.'
     : activeView === 'users'
@@ -870,6 +979,7 @@ function renderApp() {
           ${isAdmin() ? `<a class="nav-item ${activeView === 'error-reports' ? 'selected' : ''}" href="${routeHref('error-reports')}"><span>⚠</span>Reporte de errores</a>` : ''}
           ${isPlatformAdmin() ? `<a class="nav-item ${activeView === 'companies' ? 'selected' : ''}" href="${routeHref('companies')}"><span>▦</span>Empresas</a>` : ''}
           ${isAdmin() ? `<a class="nav-item ${activeView === 'settings' ? 'selected' : ''}" href="${routeHref('settings')}"><span>⚙</span>Configuración</a>` : ''}
+          <a class="nav-item ${activeView === 'notifications' ? 'selected' : ''}" href="${routeHref('notifications')}"><span>♢</span>Notificaciones<span class="nav-count" data-notification-count ${userNotifications.some((notification) => !notification.read) ? '' : 'hidden'}>${userNotifications.filter((notification) => !notification.read).length || ''}</span></a>
           <a class="nav-item ${activeView === 'inventory' ? 'selected' : ''}" href="${routeHref('inventory')}"><span>▤</span>Inventario</a>
         </nav>
         <div class="sidebar-bottom">
@@ -909,7 +1019,13 @@ function renderApp() {
               settingsFlowExpanded,
               departments,
               settingsDepartmentsExpanded,
+              companyNotificationSettings,
             )
+            : activeView === 'notifications' ? renderNotifications(userNotifications, notificationsLoadError, (notification) =>
+              notification.createdAt?.toDate().toLocaleString('es', {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }) ?? 'Recibido recientemente')
             : activeView === 'users' ? renderUsersTable(users, roleName, currentUser?.uid ?? '', isAdmin()) : activeView === 'reports'
             ? renderSystemReports(tickets, users, ticketTeams) : activeView === 'error-reports'
             ? reportsLoadError
@@ -1451,6 +1567,9 @@ async function handleErrorReport(form: HTMLFormElement) {
       : typeof result.message === 'string'
         ? result.message
         : 'Reporte guardado en Cenit, pero no se pudo enviar el correo.';
+    if (result.notificationsSent === false) {
+      message += ' No se pudieron enviar los avisos configurados.';
+    }
     root!.querySelector<HTMLDialogElement>('#modal')?.close();
     if (activeView === 'error-reports') {
       try {
@@ -1607,6 +1726,32 @@ async function handleTicketRoutingSave(form: HTMLFormElement) {
   }
 }
 
+async function handleNotificationSettingsSave(form: HTMLFormElement) {
+  if (!profile || !isAdmin()) return;
+  let settings: CompanyNotificationSettings;
+  try {
+    settings = notificationSettingsFromForm(form, users);
+  } catch (error) {
+    showToast(errorText(error));
+    return;
+  }
+  setBusy(true);
+  try {
+    await setDoc(doc(db, 'companyNotificationSettings', profile.companyId), {
+      companyId: profile.companyId,
+      settings,
+      updatedAt: serverTimestamp(),
+    });
+    companyNotificationSettings = settings;
+    renderApp();
+    showToast('Configuración de notificaciones guardada.');
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function handleTicketCreate(form: HTMLFormElement) {
   if (!currentUser || !profile || ticketSettingsError) return;
   const data = new FormData(form);
@@ -1635,6 +1780,7 @@ async function handleTicketCreate(form: HTMLFormElement) {
   let ticketId = '';
   let ticketCreated = false;
   let attachmentsSaved = files.length === 0;
+  let notificationFailed = false;
   let attachmentCommentId = '';
   const uploadedPaths: string[] = [];
   try {
@@ -1680,10 +1826,27 @@ async function handleTicketCreate(form: HTMLFormElement) {
       });
       attachmentsSaved = true;
     }
+    try {
+      await sendPlatformNotification('newTicket', ticketId);
+    } catch (error) {
+      notificationFailed = true;
+      console.error('Ticket was created but its notification failed.', error);
+    }
+    if (attachmentCommentId) {
+      try {
+        await sendPlatformNotification('newComment', ticketId, { commentId: attachmentCommentId });
+      } catch (error) {
+        notificationFailed = true;
+        console.error('Ticket attachment comment was saved but its notification failed.', error);
+      }
+    }
     root!.querySelector<HTMLDialogElement>('#modal')?.close();
     await loadTickets();
     renderApp();
-    showToast(files.length ? 'Solicitud creada con adjuntos.' : 'Solicitud creada.');
+    const successMessage = files.length ? 'Solicitud creada con adjuntos.' : 'Solicitud creada.';
+    showToast(notificationFailed
+      ? `${successMessage} No se pudo enviar el aviso a los destinatarios.`
+      : successMessage);
   } catch (error) {
     if (ticketCreated) {
       if (!attachmentsSaved) {
@@ -2236,7 +2399,15 @@ async function handleComment(form: HTMLFormElement) {
       ...(attachments.length ? { attachments } : {}),
     });
     commentSaved = true;
+    let notificationFailed = false;
+    try {
+      await sendPlatformNotification('newComment', id, { commentId });
+    } catch (error) {
+      notificationFailed = true;
+      console.error('Ticket comment was saved but its notification failed.', error);
+    }
     await renderTicketDetail(id);
+    if (notificationFailed) showToast('El comentario se guardó, pero no se pudo enviar el aviso.');
   } catch (error) {
     if (!commentSaved && uploadedPaths.length) {
       await cleanupTicketAttachmentUploads(id, commentId, uploadedPaths);
@@ -2363,27 +2534,47 @@ async function accessErrorReportAttachment(button: HTMLButtonElement, download: 
 async function updateTicketField(select: HTMLSelectElement) {
   const ticket = tickets.find((item) => item.id === select.dataset.id);
   const field = select.dataset.ticketField;
-  if (!ticket || !field || !isStaff()) return;
+  if (!ticket || !field || !isStaff() || !currentUser) return;
   const value = select.value;
+  if (field === 'status' && value === ticket.status) return;
   const update: {
     updatedAt: ReturnType<typeof serverTimestamp>;
     status?: TicketStatus;
     priority?: Priority;
     closedAt?: ReturnType<typeof serverTimestamp> | null;
+    lastNotificationEventId?: string;
+    lastNotificationEventType?: string;
+    lastNotificationActorUid?: string;
   } = { updatedAt: serverTimestamp() };
+  let eventId = '';
   if (field === 'status') {
     update.status = value as TicketStatus;
     update.closedAt = value === 'resuelto' ? serverTimestamp() : null;
+    eventId = crypto.randomUUID();
+    update.lastNotificationEventId = eventId;
+    update.lastNotificationEventType = 'statusChange';
+    update.lastNotificationActorUid = currentUser.uid;
   } else if (field === 'priority') {
     update.priority = value as Priority;
   } else return;
 
   try {
     await updateDoc(doc(db, 'tickets', ticket.id), update);
+    let notificationFailed = false;
+    if (eventId) {
+      try {
+        await sendPlatformNotification('statusChange', ticket.id, { eventId });
+      } catch (error) {
+        notificationFailed = true;
+        console.error('Ticket status was updated but its notification failed.', error);
+      }
+    }
     await loadTickets();
     renderApp();
     await renderTicketDetail(ticket.id);
-    showToast('Ticket actualizado.');
+    showToast(notificationFailed
+      ? 'Ticket actualizado, pero no se pudo enviar el aviso.'
+      : 'Ticket actualizado.');
   } catch (error) {
     showToast(errorText(error));
     await renderTicketDetail(ticket.id);
@@ -2392,26 +2583,45 @@ async function updateTicketField(select: HTMLSelectElement) {
 
 async function updateTicketAssignment(button: HTMLButtonElement) {
   const id = button.dataset.id;
+  const ticket = tickets.find((item) => item.id === id);
   const editor = button.closest('.ticket-assignment-editor');
-  if (!id || !editor || !isStaff()) return;
+  if (!id || !ticket || !editor || !isStaff() || !currentUser) return;
   const assigneeSelect = editor.querySelector<HTMLSelectElement>('[data-ticket-assignee-ids]');
   const teamSelect = editor.querySelector<HTMLSelectElement>('[data-ticket-team-ids]');
   if (!assigneeSelect || !teamSelect) return;
   const assignedToIds = [...new Set(Array.from(assigneeSelect.selectedOptions, (option) => option.value))];
   const assignedTeamIds = [...new Set(Array.from(teamSelect.selectedOptions, (option) => option.value))];
+  const currentAssignedToIds = ticket.assignedToIds ?? (ticket.assignedTo ? [ticket.assignedTo] : []);
+  const sameIds = (first: string[], second: string[]) => JSON.stringify([...first].sort())
+    === JSON.stringify([...second].sort());
+  if (sameIds(currentAssignedToIds, assignedToIds)
+    && sameIds(ticket.assignedTeamIds ?? [], assignedTeamIds)) return;
 
   button.disabled = true;
   try {
+    const eventId = crypto.randomUUID();
     await updateDoc(doc(db, 'tickets', id), {
       assignedTo: assignedToIds[0] ?? null,
       assignedToIds,
       assignedTeamIds,
       updatedAt: serverTimestamp(),
+      lastNotificationEventId: eventId,
+      lastNotificationEventType: 'assignment',
+      lastNotificationActorUid: currentUser.uid,
     });
+    let notificationFailed = false;
+    try {
+      await sendPlatformNotification('assignment', id, { eventId });
+    } catch (error) {
+      notificationFailed = true;
+      console.error('Ticket assignment was updated but its notification failed.', error);
+    }
     await loadTickets();
     renderApp();
     await renderTicketDetail(id);
-    showToast('Responsables del ticket actualizados.');
+    showToast(notificationFailed
+      ? 'Responsables actualizados, pero no se pudo enviar el aviso.'
+      : 'Responsables del ticket actualizados.');
   } catch (error) {
     showToast(errorText(error));
     await renderTicketDetail(id);
@@ -2580,6 +2790,7 @@ root.addEventListener('submit', (event) => {
   if (form.id === 'department-settings-form') void handleDepartmentSettingsSave(form);
   if (form.id === 'ticket-teams-form') void handleTicketTeamsSave(form);
   if (form.id === 'ticket-routing-form') void handleTicketRoutingSave(form);
+  if (form.id === 'notification-settings-form') void handleNotificationSettingsSave(form);
   if (form.id === 'inventory-asset-form') void handleInventoryAssetSave(form);
   if (form.id === 'inventory-definition-form') void handleInventoryDefinitionSave(form);
   if (form.id === 'inventory-log-form') void handleInventoryLogSave(form);
@@ -2779,7 +2990,12 @@ root.addEventListener('click', async (event) => {
   if (!button) return;
   const action = button.dataset.action;
 
-  if (action === 'forgot') {
+  if (action === 'mark-notification-read') {
+    const notificationId = button.dataset.id;
+    if (notificationId) void markNotificationRead(notificationId);
+  } else if (action === 'mark-all-notifications-read') {
+    void markAllNotificationsRead();
+  } else if (action === 'forgot') {
     const email = root!.querySelector<HTMLInputElement>('[name="email"]')?.value.trim();
     if (!email) return showToast('Escribe tu correo y vuelve a seleccionar esta opción.');
     try {
@@ -3011,6 +3227,41 @@ window.addEventListener('hashchange', () => {
   else renderPublicRoute();
 });
 
+async function markNotificationRead(notificationId: string) {
+  if (!currentUser) return;
+  const notification = userNotifications.find((item) => item.id === notificationId);
+  if (!notification || notification.read) return;
+  try {
+    await updateDoc(doc(db, 'users', currentUser.uid, 'notifications', notificationId), {
+      read: true,
+      readAt: serverTimestamp(),
+    });
+  } catch (error) {
+    showToast(errorText(error));
+  }
+}
+
+async function markAllNotificationsRead() {
+  if (!currentUser) return;
+  const userId = currentUser.uid;
+  const unreadNotifications = userNotifications.filter((notification) => !notification.read);
+  if (!unreadNotifications.length) return;
+  try {
+    for (let offset = 0; offset < unreadNotifications.length; offset += 450) {
+      const batch = writeBatch(db);
+      unreadNotifications.slice(offset, offset + 450).forEach((notification) => {
+        batch.update(doc(db, 'users', userId, 'notifications', notification.id), {
+          read: true,
+          readAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    showToast(errorText(error));
+  }
+}
+
 root.addEventListener('click', (event) => {
   if (event.target === root!.querySelector('#modal')) {
     (event.target as HTMLDialogElement).close();
@@ -3018,6 +3269,9 @@ root.addEventListener('click', (event) => {
 });
 
 onIdTokenChanged(auth, async (user) => {
+  if (notificationSubscriptionUid && notificationSubscriptionUid !== user?.uid) {
+    stopNotificationListener();
+  }
   if (mfaSetupInProgress && user?.uid === currentUser?.uid) return;
   const generation = ++authProcessingGeneration;
   currentUser = user;
@@ -3027,6 +3281,7 @@ onIdTokenChanged(auth, async (user) => {
     lastProcessedIdToken = '';
     stopInventoryScanner();
     stopInventoryListeners();
+    stopNotificationListener();
     profile = null;
     platformAdminAccess = false;
     tickets = [];
@@ -3035,6 +3290,7 @@ onIdTokenChanged(auth, async (user) => {
     reportsLoadError = '';
     companies = [];
     companiesLoadError = '';
+    companyNotificationSettings = defaultCompanyNotificationSettings();
     companyName = '';
     ticketCategories = defaultTicketCategoryOptions();
     ticketTeams = [];
@@ -3084,11 +3340,13 @@ onIdTokenChanged(auth, async (user) => {
       platformAdminAccess = false;
       stopInventoryScanner();
       stopInventoryListeners();
+      stopNotificationListener();
       tickets = [];
       users = [];
       reports = [];
       companies = [];
       companyName = '';
+      companyNotificationSettings = defaultCompanyNotificationSettings();
       departments = [];
       inventoryAssets = [];
       inventoryCategories = [];
@@ -3108,11 +3366,13 @@ onIdTokenChanged(auth, async (user) => {
       platformAdminAccess = false;
       stopInventoryScanner();
       stopInventoryListeners();
+      stopNotificationListener();
       tickets = [];
       users = [];
       reports = [];
       companies = [];
       companyName = '';
+      companyNotificationSettings = defaultCompanyNotificationSettings();
       inventoryAssets = [];
       inventoryCategories = [];
       inventoryLocations = [];
@@ -3139,6 +3399,7 @@ onIdTokenChanged(auth, async (user) => {
     await loadTicketSettings();
     await loadTickets();
     if (isStaff()) await loadUsers();
+    startNotificationListener();
     await renderCurrentRoute();
     pendingLoginEmail = '';
     pendingLoginCompanyId = '';
