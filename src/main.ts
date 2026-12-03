@@ -157,6 +157,7 @@ let users: UserProfile[] = [];
 let reports: ErrorReport[] = [];
 let reportsLoadError = '';
 let errorReportsView: ErrorReportsView = 'companies';
+let errorReportsCompanyFilter = '';
 let companies: CompanySummary[] = [];
 let companiesLoadError = '';
 let activeView: AuthenticatedRoute = 'mine';
@@ -916,7 +917,7 @@ function renderApp() {
               : renderErrorReports(reports, (report) => report.createdAt?.toDate().toLocaleString('es', {
                 dateStyle: 'medium',
                 timeStyle: 'short',
-              }) ?? 'Recibido recientemente', isPlatformAdmin(), errorReportsView, Boolean(supabaseStorage && supabaseStorageBucket))
+              }) ?? 'Recibido recientemente', isPlatformAdmin(), errorReportsView, Boolean(supabaseStorage && supabaseStorageBucket), errorReportsCompanyFilter)
             : `
             <div class="toolbar">
               <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Buscar solicitudes..." value="${escapeHtml(search)}"></label>
@@ -2629,6 +2630,12 @@ root.addEventListener('input', (event) => {
 
 root.addEventListener('change', (event) => {
   const target = event.target;
+  if (target instanceof HTMLSelectElement && target.matches('[data-error-report-company-filter]')) {
+    if (!isPlatformAdmin()) return showToast('No tienes permiso para filtrar reportes por empresa.');
+    errorReportsCompanyFilter = target.value;
+    renderApp();
+    return;
+  }
   if (target instanceof HTMLInputElement && target.name === 'errorReportAttachments') {
     const files = Array.from(target.files ?? []);
     const reportId = target.form?.dataset.id;

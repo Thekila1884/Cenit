@@ -34,6 +34,7 @@ export function renderErrorReports(
   platformAdmin = false,
   view: ErrorReportsView = 'all',
   attachmentsAvailable = true,
+  companyFilterId = '',
 ) {
   const renderAttachments = (report: ErrorReport) => {
     const attachments = report.attachments ?? [];
@@ -91,10 +92,22 @@ export function renderErrorReports(
       : emptyState;
   }
 
+  const companyOptions = new Map<string, string>();
+  reports.forEach((report) => {
+    if (!companyOptions.has(report.companyId)) {
+      companyOptions.set(report.companyId, report.companyName || `Empresa ${report.companyId}`);
+    }
+  });
+  const sortedCompanies = [...companyOptions.entries()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
+  const selectedCompanyId = companyOptions.has(companyFilterId) ? companyFilterId : '';
+  const visibleReports = selectedCompanyId
+    ? reports.filter((report) => report.companyId === selectedCompanyId)
+    : reports;
+
   let content = emptyState;
-  if (reports.length && view === 'companies') {
+  if (visibleReports.length && view === 'companies') {
     const groups = new Map<string, ErrorReport[]>();
-    reports.forEach((report) => {
+    visibleReports.forEach((report) => {
       const group = groups.get(report.companyId) ?? [];
       group.push(report);
       groups.set(report.companyId, group);
@@ -107,8 +120,8 @@ export function renderErrorReports(
         <div class="reports-list">${companyReports.map((report) => renderReportCard(report)).join('')}</div>
       </section>`;
     }).join('')}</div>`;
-  } else if (reports.length) {
-    content = `<div class="reports-list">${reports.map((report) => renderReportCard(report, true)).join('')}</div>`;
+  } else if (visibleReports.length) {
+    content = `<div class="reports-list">${visibleReports.map((report) => renderReportCard(report, true)).join('')}</div>`;
   }
 
   return `<section class="error-report-views">
@@ -116,6 +129,12 @@ export function renderErrorReports(
       <button class="error-report-tab ${view === 'companies' ? 'selected' : ''}" type="button" data-action="error-reports-view" data-view="companies" aria-pressed="${view === 'companies'}">Errores por empresa</button>
       <button class="error-report-tab ${view === 'all' ? 'selected' : ''}" type="button" data-action="error-reports-view" data-view="all" aria-pressed="${view === 'all'}">Todos los errores</button>
     </div>
+    <label class="error-report-filter">Filtrar por empresa
+      <select data-error-report-company-filter aria-label="Filtrar reportes por empresa">
+        <option value="" ${selectedCompanyId ? '' : 'selected'}>Todas las empresas</option>
+        ${sortedCompanies.map(([companyId, companyName]) => `<option value="${escapeHtml(companyId)}" ${selectedCompanyId === companyId ? 'selected' : ''}>${escapeHtml(companyName)} · ${escapeHtml(companyId)}</option>`).join('')}
+      </select>
+    </label>
     ${content}
   </section>`;
 }

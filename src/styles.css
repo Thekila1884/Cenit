@@ -480,6 +480,8 @@ tbody tr:last-child td { border-bottom: 0; }
 .error-report-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 .error-report-tab { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); background: var(--surface); font-size: 12px; font-weight: 600; }
 .error-report-tab.selected { border-color: #7085ff; color: #eef1ff; background: #27365a; }
+.error-report-filter { display: flex; width: fit-content; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.error-report-filter select { min-height: 38px; max-width: min(100%, 360px); padding: 8px 10px; border: 1px solid #53647b; border-radius: 8px; color: #edf2f8; background: #1a2431; font-size: 12px; }
 .report-company-list { display: grid; gap: 14px; }
 .report-company-group { display: grid; min-width: 0; gap: 12px; padding: 14px; border: 1px solid #40516a; border-radius: 11px; background: #1a2532; }
 .report-company-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
