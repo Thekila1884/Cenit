@@ -2,8 +2,119 @@ import { createHash } from 'node:crypto';
 import { sendEmail } from './resend.js';
 import { isValidEmail } from './request-guards.js';
 
+const eventTypes = ['newTicket', 'newComment', 'assignment', 'statusChange', 'errorReport'];
+const channelTypes = ['email', 'inApp'];
+const roleTypes = ['admin', 'agent', 'user'];
+const ticketEventTypes = ['newTicket', 'newComment', 'assignment', 'statusChange'];
+
 function stableId(...parts) {
   return createHash('sha256').update(parts.join(':')).digest('hex');
+}
+
+function isRecord(value) {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function hasExactKeys(value, keys) {
+  return isRecord(value)
+    && keys.every((key) => Object.hasOwn(value, key))
+    && Object.keys(value).every((key) => keys.includes(key));
+}
+
+function parseEvents(value) {
+  if (!hasExactKeys(value, eventTypes)
+    || eventTypes.some((eventType) => typeof value[eventType] !== 'boolean')) {
+    throw new Error('La configuración de eventos de notificación no es válida.');
+  }
+  return value;
+}
+
+function parseChannels(value) {
+  if (!hasExactKeys(value, channelTypes)
+    || channelTypes.some((channel) => typeof value[channel] !== 'boolean')) {
+    throw new Error('La configuración de canales de notificación no es válida.');
+  }
+  return value;
+}
+
+function parsePreference(value) {
+  if (!hasExactKeys(value, ['events', 'channels'])) {
+    throw new Error('La configuración de notificaciones por rol no es válida.');
+  }
+  return {
+    events: parseEvents(value.events),
+    channels: parseChannels(value.channels),
+  };
+}
+
+function defaultRoleSettings() {
+  const preference = (role) => ({
+    events: {
+      newTicket: true,
+      newComment: true,
+      assignment: true,
+      statusChange: true,
+      errorReport: role !== 'user',
+    },
+    channels: { email: true, inApp: true },
+  });
+  return Object.fromEntries(roleTypes.map((role) => [role, preference(role)]));
+}
+
+function rolesFromLegacyEvents(events) {
+  const defaults = defaultRoleSettings();
+  return {
+    admin: { ...defaults.admin, events },
+    agent: { ...defaults.agent, events },
+    user: { ...defaults.user, events: { ...events, errorReport: false } },
+  };
+}
+
+function parseSettings(value) {
+  if (!isRecord(value)) throw new Error('La configuración de notificaciones no es válida.');
+
+  if (hasExactKeys(value, ['roles', 'additionalRecipients'])) {
+    if (!hasExactKeys(value.roles, roleTypes)) {
+      throw new Error('Los roles de notificación no son válidos.');
+    }
+    const roles = Object.fromEntries(roleTypes.map((role) => [role, parsePreference(value.roles[role])]));
+    return {
+      roles,
+      additionalRecipients: parseAdditionalRecipients(value.additionalRecipients),
+    };
+  }
+
+  if (hasExactKeys(value, ['events', 'channels', 'userIds', 'emails'])) {
+    const events = parseEvents(value.events);
+    return {
+      roles: rolesFromLegacyEvents(events),
+      additionalRecipients: parseAdditionalRecipients({ ...value, events }),
+    };
+  }
+  throw new Error('La configuración de notificaciones no es válida.');
+}
+
+function parseAdditionalRecipients(value) {
+  if (!hasExactKeys(value, ['events', 'channels', 'userIds', 'emails'])
+    || !Array.isArray(value.userIds)
+    || !Array.isArray(value.emails)) {
+    throw new Error('La lista de destinatarios de notificaciones no es válida.');
+  }
+  const userIds = [...new Set(value.userIds.filter((uid) => typeof uid === 'string'))];
+  const emails = [...new Set(value.emails
+    .filter((email) => typeof email === 'string')
+    .map((email) => email.trim().toLowerCase()))];
+  if (userIds.length !== value.userIds.length || userIds.length > 100
+    || emails.length !== value.emails.length || emails.length > 25
+    || emails.some((email) => !isValidEmail(email))) {
+    throw new Error('La lista de destinatarios de notificaciones no es válida.');
+  }
+  return {
+    events: parseEvents(value.events),
+    channels: parseChannels(value.channels),
+    userIds,
+    emails,
+  };
 }
 
 export async function notifyCompanyRecipients(services, {
@@ -13,56 +124,75 @@ export async function notifyCompanyRecipients(services, {
   title,
   message,
   relatedRecordId,
+  ticketOwnerUid,
 }) {
   const { db, FieldValue } = services;
   const settingsSnapshot = await db.doc(`companyNotificationSettings/${companyId}`).get();
   if (!settingsSnapshot.exists) return { emailCount: 0, inAppCount: 0 };
 
-  const settings = settingsSnapshot.get('settings');
-  if (!settings || typeof settings !== 'object'
-    || !settings.events || typeof settings.events !== 'object'
-    || !settings.channels || typeof settings.channels !== 'object'
-    || !Array.isArray(settings.userIds)
-    || !Array.isArray(settings.emails)) {
-    throw new Error(`La configuración de notificaciones de la empresa ${companyId} no es válida.`);
-  }
-  if (settings.events[eventType] !== true) return { emailCount: 0, inAppCount: 0 };
-  const sendInApp = settings.channels.inApp === true;
-  const sendEmails = settings.channels.email === true;
-  if (!sendInApp && !sendEmails) return { emailCount: 0, inAppCount: 0 };
+  const { roles, additionalRecipients } = parseSettings(settingsSnapshot.get('settings'));
+  if (!eventTypes.includes(eventType)) throw new Error('El tipo de evento de notificación no es válido.');
 
-  const userIds = [...new Set(settings.userIds.filter((uid) => typeof uid === 'string'))];
-  const extraEmails = [...new Set(settings.emails
-    .filter((email) => typeof email === 'string')
-    .map((email) => email.trim().toLowerCase()))];
-  if (userIds.length !== settings.userIds.length || userIds.length > 100
-    || extraEmails.length !== settings.emails.length || extraEmails.length > 25
-    || extraEmails.some((email) => !isValidEmail(email))) {
-    throw new Error(`Los destinatarios de notificaciones de la empresa ${companyId} no son válidos.`);
-  }
+  const additional = additionalRecipients;
+  const hasRoleRecipients = roleTypes.some((role) => (
+    roles[role].events[eventType] && (roles[role].channels.inApp || roles[role].channels.email)
+  ));
+  const hasAdditionalRecipients = additional.events[eventType]
+    && (additional.channels.inApp || additional.channels.email)
+    && (additional.userIds.length > 0 || additional.emails.length > 0);
+  if (!hasRoleRecipients && !hasAdditionalRecipients) return { emailCount: 0, inAppCount: 0 };
 
-  const userSnapshots = await Promise.all(userIds.map((uid) => db.doc(`users/${uid}`).get()));
-  const recipients = [];
-  userSnapshots.forEach((snapshot) => {
-    if (!snapshot.exists) return;
+  const membersSnapshot = await db.collection('users').where('companyId', '==', companyId).get();
+  const members = new Map();
+  membersSnapshot.docs.forEach((snapshot) => {
     const user = snapshot.data();
-    if (!user || user.active !== true || user.companyId !== companyId) return;
-    recipients.push({
+    if (!user || user.uid !== snapshot.id || user.companyId !== companyId
+      || user.active !== true || !roleTypes.includes(user.role)) return;
+    members.set(snapshot.id, {
       uid: snapshot.id,
-      ...(typeof user.email === 'string' && isValidEmail(user.email)
+      role: user.role,
+      ...(typeof user.email === 'string' && isValidEmail(user.email.trim())
         ? { email: user.email.trim() }
         : {}),
     });
   });
-  if (recipients.length !== userIds.length) {
-    console.warn('Some notification recipients are no longer active in their company', { companyId });
+  if (additional.userIds.some((uid) => !members.has(uid))) {
+    console.warn('Some extra notification recipients are no longer active in their company', { companyId });
+  }
+
+  const inAppRecipientIds = new Set();
+  const emailRecipients = new Map();
+  members.forEach((member) => {
+    const preference = roles[member.role];
+    if (preference.events[eventType] !== true
+      || (member.role === 'user'
+        && ticketEventTypes.includes(eventType)
+        && member.uid !== ticketOwnerUid)) return;
+    if (preference.channels.inApp) inAppRecipientIds.add(member.uid);
+    if (preference.channels.email && member.email) {
+      emailRecipients.set(member.email.toLowerCase(), member.email);
+    }
+  });
+
+  if (additional.events[eventType]) {
+    additional.userIds.forEach((uid) => {
+      const member = members.get(uid);
+      if (!member) return;
+      if (additional.channels.inApp) inAppRecipientIds.add(member.uid);
+      if (additional.channels.email && member.email) {
+        emailRecipients.set(member.email.toLowerCase(), member.email);
+      }
+    });
+    if (additional.channels.email) {
+      additional.emails.forEach((email) => emailRecipients.set(email, email));
+    }
   }
 
   let inAppCount = 0;
-  if (sendInApp) {
-    const created = await Promise.all(recipients.map(async (recipient) => {
-      const notificationId = stableId(eventId, eventType, recipient.uid);
-      const notificationRef = db.doc(`users/${recipient.uid}/notifications/${notificationId}`);
+  if (inAppRecipientIds.size) {
+    const created = await Promise.all([...inAppRecipientIds].map(async (uid) => {
+      const notificationId = stableId(eventId, eventType, uid);
+      const notificationRef = db.doc(`users/${uid}/notifications/${notificationId}`);
       return db.runTransaction(async (transaction) => {
         const existing = await transaction.get(notificationRef);
         if (existing.exists) return false;
@@ -79,14 +209,6 @@ export async function notifyCompanyRecipients(services, {
       });
     }));
     inAppCount = created.filter(Boolean).length;
-  }
-
-  const emailRecipients = new Map();
-  if (sendEmails) {
-    recipients.forEach((recipient) => {
-      if (recipient.email) emailRecipients.set(recipient.email.toLowerCase(), recipient.email);
-    });
-    extraEmails.forEach((email) => emailRecipients.set(email, email));
   }
 
   const emailResults = await Promise.allSettled([...emailRecipients.entries()].map(([email, destination]) => (

@@ -127,7 +127,7 @@ En Vercel, configura las variables de Resend y Firebase Admin indicadas arriba y
 
 Firebase Authentication sigue gestionando el inicio de sesión. Los correos relacionados con invitaciones y notificaciones se envían desde el servidor a Resend; `RESEND_API_KEY` nunca se expone al navegador. Todas las URLs `/api/...` se conservan y se reescriben a una única función de Vercel (`api/index.js`), que despacha a handlers reutilizables en `server/routes/` y lógica compartida en `server/`. Así se mantiene el límite de funciones del plan Hobby sin convertir la lógica documental en endpoints duplicados.
 
-`RESEND_FROM_EMAIL` es opcional; si no se configura, se usa `Cenit <soporte@vendedores.site>`, que debe estar verificado en Resend. Cada administrador de empresa elige los eventos, canales, usuarios y correos adicionales en **Configuración → Notificaciones**. Los avisos dentro de Cenit se consultan en **Notificaciones**.
+`RESEND_FROM_EMAIL` es opcional; si no se configura, se usa `Cenit <soporte@vendedores.site>`, que debe estar verificado en Resend. Cada administrador de empresa configura eventos y canales de forma independiente para administradores, agentes y usuarios, además de destinatarios individuales opcionales, en **Configuración → Notificaciones**. Los usuarios reciben actualizaciones solo de sus propias solicitudes. Los avisos dentro de Cenit se consultan en **Notificaciones**.
 
 ## Datos
 
@@ -135,7 +135,7 @@ Firebase Authentication sigue gestionando el inicio de sesión. Los correos rela
 - `users/{uid}`: perfil de usuario con `companyId`. La escritura desde el cliente está bloqueada.
 - `tickets/{ticketId}`: solicitud y estado operativo, siempre asociada a un `companyId`.
 - `companySettings/{companyId}`: categorías, equipos, reglas de asignación y usuarios de soporte de la empresa; lectura para miembros activos y escritura exclusiva de administradores del mismo tenant.
-- `companyNotificationSettings/{companyId}`: eventos, canales y destinatarios configurados por el administrador de la empresa.
+- `companyNotificationSettings/{companyId}`: preferencias de eventos y canales por rol, con destinatarios individuales adicionales configurados por el administrador de la empresa.
 - `users/{uid}/notifications/{notificationId}`: avisos privados creados por la API de Vercel; el usuario solo puede marcarlos como leídos.
 - `tickets/{ticketId}`: `assignedToIds` conserva las asignaciones directas múltiples y `assignedTeamIds` los equipos asignados; `assignedTo` mantiene compatibilidad con el responsable principal.
 - `companies/{companyId}/inventoryAssets/{assetId}`: activos por empresa y bitácora inmutable en `history`; lectura de todo el inventario para soporte y solo de los activos asignados para usuarios.

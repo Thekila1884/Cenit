@@ -32,6 +32,27 @@ function createServices(config) {
         },
       };
     },
+    collection(name) {
+      return {
+        where(field, operator, value) {
+          assert.equal(operator, '==');
+          return {
+            async get() {
+              const prefix = `${name}/`;
+              const docs = [...documents.entries()]
+                .filter(([path, data]) => path.startsWith(prefix)
+                  && path.slice(prefix.length).indexOf('/') < 0
+                  && data?.[field] === value)
+                .map(([path, data]) => ({
+                  id: path.slice(prefix.length),
+                  data: () => data,
+                }));
+              return { docs };
+            },
+          };
+        },
+      };
+    },
     async runTransaction(callback) {
       return callback({
         async get(reference) {
@@ -66,15 +87,23 @@ test('sends configured mail through Resend and creates private, deduplicated not
   const services = createServices({
     'companyNotificationSettings/1234': {
       settings: {
-        events: { newTicket: true },
+        events: {
+          newTicket: true,
+          newComment: true,
+          assignment: true,
+          statusChange: true,
+          errorReport: true,
+        },
         channels: { inApp: true, email: true },
         userIds: ['user-1'],
         emails: ['extra@example.com'],
       },
     },
     'users/user-1': {
+      uid: 'user-1',
       active: true,
       companyId: '1234',
+      role: 'agent',
       email: 'user@example.com',
     },
   });
@@ -98,11 +127,102 @@ test('sends configured mail through Resend and creates private, deduplicated not
   );
 });
 
+test('applies separate role preferences and limits user notices to their own ticket', async () => {
+  process.env.RESEND_API_KEY = 'test-key';
+  const enabledEvents = {
+    newTicket: true,
+    newComment: true,
+    assignment: true,
+    statusChange: true,
+    errorReport: true,
+  };
+  const disabledEvents = Object.fromEntries(Object.keys(enabledEvents).map((key) => [key, false]));
+  const services = createServices({
+    'companyNotificationSettings/1234': {
+      settings: {
+        roles: {
+          admin: { events: enabledEvents, channels: { email: true, inApp: true } },
+          agent: { events: enabledEvents, channels: { email: false, inApp: true } },
+          user: {
+            events: { ...disabledEvents, newComment: true },
+            channels: { email: true, inApp: true },
+          },
+        },
+        additionalRecipients: {
+          events: disabledEvents,
+          channels: { email: false, inApp: false },
+          userIds: [],
+          emails: [],
+        },
+      },
+    },
+    'users/admin-1': {
+      uid: 'admin-1',
+      active: true,
+      companyId: '1234',
+      role: 'admin',
+      email: 'admin@example.com',
+    },
+    'users/agent-1': {
+      uid: 'agent-1',
+      active: true,
+      companyId: '1234',
+      role: 'agent',
+      email: 'agent@example.com',
+    },
+    'users/user-owner': {
+      uid: 'user-owner',
+      active: true,
+      companyId: '1234',
+      role: 'user',
+      email: 'owner@example.com',
+    },
+    'users/user-other': {
+      uid: 'user-other',
+      active: true,
+      companyId: '1234',
+      role: 'user',
+      email: 'other@example.com',
+    },
+  });
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return { ok: true };
+  };
+
+  const delivery = await notifyCompanyRecipients(services, {
+    ...event,
+    eventType: 'newComment',
+    eventId: 'comment-1',
+    ticketOwnerUid: 'user-owner',
+  });
+
+  assert.deepEqual(delivery, { emailCount: 2, inAppCount: 3 });
+  assert.equal(requests.length, 2);
+  assert.deepEqual(
+    requests.map(({ options }) => JSON.parse(options.body).to[0]).sort(),
+    ['admin@example.com', 'owner@example.com'],
+  );
+  const noticePaths = [...services.documents.keys()].filter((path) => path.includes('/notifications/'));
+  assert.equal(noticePaths.length, 3);
+  assert.ok(noticePaths.some((path) => path.startsWith('users/admin-1/')));
+  assert.ok(noticePaths.some((path) => path.startsWith('users/agent-1/')));
+  assert.ok(noticePaths.some((path) => path.startsWith('users/user-owner/')));
+  assert.ok(noticePaths.every((path) => !path.startsWith('users/user-other/')));
+});
+
 test('does not deliver events disabled in company settings', async () => {
   const services = createServices({
     'companyNotificationSettings/1234': {
       settings: {
-        events: { newTicket: false },
+        events: {
+          newTicket: false,
+          newComment: false,
+          assignment: false,
+          statusChange: false,
+          errorReport: false,
+        },
         channels: { inApp: true, email: true },
         userIds: [],
         emails: [],

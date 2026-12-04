@@ -159,7 +159,7 @@ test('allows only tenant administrators to manage notification recipients and pr
     role: 'agent',
     companyId: '1234',
   }).firestore();
-  const settings = {
+  const preference = {
     events: {
       newTicket: true,
       newComment: true,
@@ -168,6 +168,23 @@ test('allows only tenant administrators to manage notification recipients and pr
       errorReport: true,
     },
     channels: { email: true, inApp: true },
+  };
+  const settings = {
+    roles: {
+      admin: preference,
+      agent: preference,
+      user: preference,
+    },
+    additionalRecipients: {
+      events: preference.events,
+      channels: preference.channels,
+      userIds: ['admin-1234'],
+      emails: ['alerts@example.com'],
+    },
+  };
+  const legacySettings = {
+    events: preference.events,
+    channels: preference.channels,
     userIds: ['admin-1234'],
     emails: ['alerts@example.com'],
   };
@@ -189,7 +206,15 @@ test('allows only tenant administrators to manage notification recipients and pr
   }));
   await assertFails(setDoc(doc(admin, 'companyNotificationSettings/1234'), {
     companyId: '1234',
-    settings: { ...settings, channels: { email: 'yes', inApp: true } },
+    settings: {
+      ...settings,
+      roles: { ...settings.roles, agent: { ...preference, channels: { email: 'yes', inApp: true } } },
+    },
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(setDoc(doc(admin, 'companyNotificationSettings/1234'), {
+    companyId: '1234',
+    settings: legacySettings,
     updatedAt: serverTimestamp(),
   }));
 });

@@ -96,6 +96,7 @@ export default async function handler(request, response) {
         title,
         message,
         relatedRecordId,
+        ticketOwnerUid: ticket.createdBy,
       },
     );
     return response.status(200).json({ sent: true, ...delivery });

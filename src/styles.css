@@ -502,6 +502,14 @@ tbody tr:last-child td { border-bottom: 0; }
 .settings-section-body { display: grid; gap: 16px; padding: 0 16px 16px; }
 .settings-section[open] > .settings-section-summary { margin-bottom: 15px; border-bottom: 1px solid var(--line); }
 .settings-form { display: grid; gap: 16px; }
+.notification-role-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.notification-role-options { display: grid; align-content: start; gap: 11px; min-width: 0; margin: 0; padding: 13px; border: 1px solid var(--line); border-radius: 9px; }
+.notification-role-options legend { padding: 0 5px; color: var(--ink); font-size: 13px; font-weight: 700; }
+.notification-role-options > strong { color: #d3dcea; font-size: 11px; }
+.notification-role-events, .notification-role-channels { display: grid; gap: 8px; }
+.notification-extra-settings { display: grid; gap: 13px; padding: 13px; border: 1px solid var(--line); border-radius: 9px; }
+.notification-extra-settings > summary { color: var(--ink); cursor: pointer; font-size: 12px; font-weight: 700; }
+.notification-extra-settings > label { display: grid; gap: 7px; color: var(--ink); font-size: 12px; font-weight: 600; }
 .notification-options { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }
 .notification-options legend { padding: 0 5px; color: var(--ink); font-size: 12px; font-weight: 700; }
 .notification-option { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 12px; }

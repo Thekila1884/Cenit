@@ -49,31 +49,76 @@ service cloud.firestore {
       return staff() && tenantMember(companyId);
     }
 
-    function validCompanyNotificationSettings(settings) {
+    function validNotificationEvents(events) {
+      return events is map
+        && events.keys().hasOnly([
+          'newTicket', 'newComment', 'assignment', 'statusChange', 'errorReport'
+        ])
+        && events.keys().hasAll([
+          'newTicket', 'newComment', 'assignment', 'statusChange', 'errorReport'
+        ])
+        && events.newTicket is bool
+        && events.newComment is bool
+        && events.assignment is bool
+        && events.statusChange is bool
+        && events.errorReport is bool;
+    }
+
+    function validNotificationChannels(channels) {
+      return channels is map
+        && channels.keys().hasOnly(['email', 'inApp'])
+        && channels.keys().hasAll(['email', 'inApp'])
+        && channels.email is bool
+        && channels.inApp is bool;
+    }
+
+    function validNotificationPreference(preference) {
+      return preference is map
+        && preference.keys().hasOnly(['events', 'channels'])
+        && preference.keys().hasAll(['events', 'channels'])
+        && validNotificationEvents(preference.events)
+        && validNotificationChannels(preference.channels);
+    }
+
+    function validAdditionalNotificationRecipients(recipients) {
+      return recipients is map
+        && recipients.keys().hasOnly(['events', 'channels', 'userIds', 'emails'])
+        && recipients.keys().hasAll(['events', 'channels', 'userIds', 'emails'])
+        && validNotificationEvents(recipients.events)
+        && validNotificationChannels(recipients.channels)
+        && recipients.userIds is list
+        && recipients.userIds.size() <= 100
+        && recipients.emails is list
+        && recipients.emails.size() <= 25;
+    }
+
+    function validRoleNotificationSettings(settings) {
+      return settings is map
+        && settings.keys().hasOnly(['roles', 'additionalRecipients'])
+        && settings.keys().hasAll(['roles', 'additionalRecipients'])
+        && settings.roles is map
+        && settings.roles.keys().hasOnly(['admin', 'agent', 'user'])
+        && settings.roles.keys().hasAll(['admin', 'agent', 'user'])
+        && validNotificationPreference(settings.roles.admin)
+        && validNotificationPreference(settings.roles.agent)
+        && validNotificationPreference(settings.roles.user)
+        && validAdditionalNotificationRecipients(settings.additionalRecipients);
+    }
+
+    function validLegacyNotificationSettings(settings) {
       return settings is map
         && settings.keys().hasOnly(['events', 'channels', 'userIds', 'emails'])
         && settings.keys().hasAll(['events', 'channels', 'userIds', 'emails'])
-        && settings.events is map
-        && settings.events.keys().hasOnly([
-          'newTicket', 'newComment', 'assignment', 'statusChange', 'errorReport'
-        ])
-        && settings.events.keys().hasAll([
-          'newTicket', 'newComment', 'assignment', 'statusChange', 'errorReport'
-        ])
-        && settings.events.newTicket is bool
-        && settings.events.newComment is bool
-        && settings.events.assignment is bool
-        && settings.events.statusChange is bool
-        && settings.events.errorReport is bool
-        && settings.channels is map
-        && settings.channels.keys().hasOnly(['email', 'inApp'])
-        && settings.channels.keys().hasAll(['email', 'inApp'])
-        && settings.channels.email is bool
-        && settings.channels.inApp is bool
+        && validNotificationEvents(settings.events)
+        && validNotificationChannels(settings.channels)
         && settings.userIds is list
         && settings.userIds.size() <= 100
         && settings.emails is list
         && settings.emails.size() <= 25;
+    }
+
+    function validCompanyNotificationSettings(settings) {
+      return validRoleNotificationSettings(settings) || validLegacyNotificationSettings(settings);
     }
 
     function validInventoryAssignee(companyId) {

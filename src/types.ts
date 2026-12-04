@@ -27,12 +27,21 @@ export interface CompanySummary {
 
 export type NotificationEvent = 'newTicket' | 'newComment' | 'assignment' | 'statusChange' | 'errorReport';
 export type NotificationChannel = 'email' | 'inApp';
+export type NotificationRole = 'admin' | 'agent' | 'user';
 
-export interface CompanyNotificationSettings {
+export interface NotificationPreference {
   events: Record<NotificationEvent, boolean>;
   channels: Record<NotificationChannel, boolean>;
+}
+
+export interface AdditionalNotificationRecipients extends NotificationPreference {
   userIds: string[];
   emails: string[];
+}
+
+export interface CompanyNotificationSettings {
+  roles: Record<NotificationRole, NotificationPreference>;
+  additionalRecipients: AdditionalNotificationRecipients;
 }
 
 export interface UserNotification {
