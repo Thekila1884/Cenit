@@ -153,6 +153,7 @@ export interface InventoryAsset {
   archiveReason?: string;
   archiveEventId?: string;
   restoreEventId?: string;
+  latestEquipmentContractId?: string;
 }
 
 export interface InventoryCategory {
@@ -172,12 +173,50 @@ export interface InventoryLocation {
 
 export interface InventoryHistoryEntry {
   id: string;
-  type: 'created' | 'updated' | 'maintenance' | 'inspection' | 'category' | 'archived' | 'restored';
+  type: 'created' | 'updated' | 'maintenance' | 'inspection' | 'category' | 'archived' | 'restored' | 'delivery';
   description: string;
+  contractId?: string;
   attachments?: InventoryAttachment[];
   actorUid: string;
   actorName: string;
   createdAt: Timestamp | null;
+}
+
+export type EquipmentCondition = 'new' | 'good' | 'fair' | 'damaged';
+
+export interface EquipmentContractDraft {
+  companyId: string;
+  companyName: string;
+  contractNumber: string;
+  assetId: string;
+  assetTag: string;
+  assetName: string;
+  categoryName: string;
+  manufacturer: string;
+  model: string;
+  serialNumber: string;
+  specifications: Record<string, string>;
+  recipientUid: string;
+  recipientName: string;
+  recipientEmail: string;
+  recipientDepartment: string;
+  previousRecipientUid: string | null;
+  previousRecipientName: string | null;
+  deliveredByUid: string;
+  deliveredByName: string;
+  condition: EquipmentCondition;
+  accessories: string;
+  observations: string;
+  clauses: string;
+  preparedAt: Date;
+}
+
+export interface EquipmentContract extends Omit<EquipmentContractDraft, 'preparedAt'> {
+  id: string;
+  historyEntryId: string;
+  recipientSignature: string;
+  delivererSignature: string;
+  deliveredAt: Timestamp | null;
 }
 
 export interface TicketComment {

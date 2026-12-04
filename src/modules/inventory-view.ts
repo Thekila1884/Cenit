@@ -475,6 +475,7 @@ export function renderInventoryDetailDialog(
             return `<div><small>${escapeHtml(name)}</small><strong>${escapeHtml(displayValue)}</strong></div>`;
           }).join('')}</div></section>` : ''}
           ${asset.notes ? `<p class="inventory-notes">${escapeHtml(asset.notes)}</p>` : ''}
+          ${canManage && asset.latestEquipmentContractId ? `<section class="inventory-report-list"><h3>Contrato de entrega</h3><button class="button secondary" type="button" data-action="open-equipment-contract" data-id="${escapeHtml(asset.latestEquipmentContractId)}">Ver e imprimir última constancia</button></section>` : ''}
           <section class="inventory-report-list">
             <h3>Reportes del equipo</h3>
             ${renderInventoryAttachmentButtons(asset.attachments ?? [], asset.id, 'reports', asset.id)

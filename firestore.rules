@@ -184,7 +184,7 @@ service cloud.firestore {
           'serialNumber', 'status', 'assignedToUid', 'assignedToName', 'locationId',
           'locationName', 'purchaseDate', 'lastMaintenanceDate', 'lastInspectionDate',
           'notes', 'specifications', 'specificationTypes', 'createdByUid', 'createdByName',
-          'createdAt', 'updatedAt', 'attachments'
+          'createdAt', 'updatedAt', 'attachments', 'latestEquipmentContractId'
         ])
         && request.resource.data.keys().hasAll([
           'assetTag', 'name', 'categoryId', 'categoryName', 'status', 'assignedToUid',
@@ -230,11 +230,120 @@ service cloud.firestore {
         && (!('specificationTypes' in request.resource.data)
           || (request.resource.data.specificationTypes is map
             && request.resource.data.specificationTypes.keys().size() <= 30))
+        && (!request.resource.data.keys().hasAny(['latestEquipmentContractId'])
+          || (request.resource.data.latestEquipmentContractId is string
+            && request.resource.data.latestEquipmentContractId.matches('^[A-Za-z0-9_-]{1,128}$')))
         && request.resource.data.createdByUid is string
         && request.resource.data.createdByName is string
         && request.resource.data.createdAt is timestamp
         && request.resource.data.createdAt <= request.time
         && request.resource.data.updatedAt == request.time;
+    }
+
+    function validEquipmentContract(companyId, contractId) {
+      let data = request.resource.data;
+      let assetPath = /databases/$(database)/documents/companies/$(companyId)
+        /inventoryAssets/$(data.assetId);
+      let recipientPath = /databases/$(database)/documents/users/$(data.recipientUid);
+      let actorPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      let historyPath = /databases/$(database)/documents/companies/$(companyId)
+        /inventoryAssets/$(data.assetId)/history/$(data.historyEntryId);
+      let assetBefore = get(assetPath).data;
+      let assetAfter = getAfter(assetPath).data;
+      let recipient = get(recipientPath).data;
+      return data.keys().hasOnly([
+          'companyId', 'companyName', 'contractNumber', 'assetId', 'assetTag',
+          'assetName', 'categoryName', 'manufacturer', 'model', 'serialNumber',
+          'specifications', 'recipientUid', 'recipientName', 'recipientEmail',
+          'recipientDepartment', 'previousRecipientUid', 'previousRecipientName',
+          'deliveredByUid', 'deliveredByName', 'condition', 'accessories',
+          'observations', 'clauses', 'historyEntryId', 'recipientSignature',
+          'delivererSignature', 'deliveredAt'
+        ])
+        && data.companyId == companyId
+        && data.companyName is string
+        && data.companyName.size() > 0
+        && data.companyName.size() <= 120
+        && data.contractNumber.matches('^CT-[A-F0-9]{8}$')
+        && contractId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && data.assetId is string
+        && data.assetId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && data.assetTag == assetBefore.assetTag
+        && data.assetName == assetBefore.name
+        && data.categoryName is string
+        && data.manufacturer == assetBefore.manufacturer
+        && data.model == assetBefore.model
+        && data.serialNumber == assetBefore.serialNumber
+        && !assetBefore.keys().hasAny(['archivedAt'])
+        && assetBefore.status in ['available', 'assigned']
+        && data.previousRecipientUid == assetBefore.assignedToUid
+        && data.previousRecipientName == assetBefore.assignedToName
+        && data.recipientUid is string
+        && recipient.active == true
+        && recipient.companyId == companyId
+        && data.recipientName == recipient.name
+        && data.recipientEmail == recipient.email
+        && data.recipientDepartment == recipient.department
+        && data.deliveredByUid == request.auth.uid
+        && data.deliveredByName == get(actorPath).data.name
+        && data.condition in ['new', 'good', 'fair', 'damaged']
+        && data.accessories is string
+        && data.accessories.size() <= 500
+        && data.observations is string
+        && data.observations.size() <= 1000
+        && data.clauses is string
+        && data.clauses.size() > 0
+        && data.clauses.size() <= 4000
+        && data.specifications is map
+        && data.specifications.keys().size() <= 30
+        && data.historyEntryId is string
+        && data.historyEntryId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && data.recipientSignature is string
+        && data.recipientSignature.size() <= 100000
+        && data.recipientSignature.matches('^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$')
+        && data.delivererSignature is string
+        && data.delivererSignature.size() <= 100000
+        && data.delivererSignature.matches('^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$')
+        && data.deliveredAt == request.time
+        && assetAfter.status == 'assigned'
+        && assetAfter.assignedToUid == data.recipientUid
+        && assetAfter.assignedToName == data.recipientName
+        && assetAfter.latestEquipmentContractId == contractId
+        && assetAfter.updatedAt == request.time
+        && existsAfter(historyPath)
+        && getAfter(historyPath).data.type == 'delivery'
+        && getAfter(historyPath).data.contractId == contractId
+        && getAfter(historyPath).data.actorUid == request.auth.uid
+        && getAfter(historyPath).data.createdAt == request.time;
+    }
+
+    function validEquipmentHandoverUpdate(companyId, assetId) {
+      let changed = resource.data.diff(request.resource.data).affectedKeys();
+      let contractId = request.resource.data.latestEquipmentContractId;
+      let contractPath = /databases/$(database)/documents/companies/$(companyId)
+        /equipmentContracts/$(contractId);
+      let historyPath = /databases/$(database)/documents/companies/$(companyId)
+        /inventoryAssets/$(assetId)/history/$(getAfter(contractPath).data.historyEntryId);
+      return changed.hasOnly([
+          'status', 'assignedToUid', 'assignedToName',
+          'latestEquipmentContractId', 'updatedAt'
+        ])
+        && changed.hasAll([
+          'status', 'assignedToUid', 'assignedToName',
+          'latestEquipmentContractId', 'updatedAt'
+        ])
+        && !resource.data.keys().hasAny(['archivedAt'])
+        && request.resource.data.status == 'assigned'
+        && request.resource.data.latestEquipmentContractId is string
+        && contractId.matches('^[A-Za-z0-9_-]{1,128}$')
+        && validInventoryAssignee(companyId)
+        && request.resource.data.updatedAt == request.time
+        && existsAfter(contractPath)
+        && getAfter(contractPath).data.assetId == assetId
+        && getAfter(contractPath).data.recipientUid == request.resource.data.assignedToUid
+        && getAfter(contractPath).data.historyEntryId is string
+        && existsAfter(historyPath)
+        && getAfter(historyPath).data.contractId == contractId;
     }
 
     function validInventoryReportsUpdate(companyId, assetId) {
@@ -252,13 +361,13 @@ service cloud.firestore {
 
     function validInventoryHistory() {
       return request.resource.data.keys().hasOnly([
-          'type', 'description', 'actorUid', 'actorName', 'createdAt', 'attachments'
+          'type', 'description', 'actorUid', 'actorName', 'createdAt', 'attachments', 'contractId'
         ])
         && request.resource.data.keys().hasAll([
           'type', 'description', 'actorUid', 'actorName', 'createdAt'
         ])
         && request.resource.data.type in [
-          'created', 'updated', 'maintenance', 'inspection', 'category', 'archived', 'restored'
+          'created', 'updated', 'maintenance', 'inspection', 'category', 'archived', 'restored', 'delivery'
         ]
         && request.resource.data.description is string
         && request.resource.data.description.size() > 0
@@ -266,7 +375,10 @@ service cloud.firestore {
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.actorName
           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name
-        && request.resource.data.createdAt == request.time;
+        && request.resource.data.createdAt == request.time
+        && (request.resource.data.type == 'delivery'
+          ? request.resource.data.contractId is string
+          : !request.resource.data.keys().hasAny(['contractId']));
     }
 
     function validInventoryArchiveUpdate(companyId, assetId) {
@@ -681,30 +793,36 @@ service cloud.firestore {
         && (staff() || resource.data.assignedToUid == request.auth.uid);
       allow create: if tenantStaff(companyId)
         && validInventoryAsset(companyId)
-        && !request.resource.data.keys().hasAny(['attachments'])
+        && !request.resource.data.keys().hasAny(['attachments', 'latestEquipmentContractId'])
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.createdByName
           == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.name;
       allow update: if tenantStaff(companyId)
         && (
-          (resource.data.diff(request.resource.data).affectedKeys().hasOnly([
-          'name', 'categoryId', 'categoryName', 'manufacturer', 'model', 'serialNumber',
-          'status', 'assignedToUid', 'assignedToName', 'locationId', 'locationName',
-          'purchaseDate', 'lastMaintenanceDate', 'lastInspectionDate', 'notes',
-          'specifications', 'specificationTypes', 'updatedAt'
-          ])
-          && validInventoryAsset(companyId))
-          || (resource.data.diff(request.resource.data).affectedKeys().hasOnly([
-            'attachments', 'updatedAt'
-          ])
-          && !resource.data.keys().hasAny(['archivedAt'])
-          && validInventoryReportsUpdate(companyId, assetId))
-          || (resource.data.diff(request.resource.data).affectedKeys().hasAny(['archivedAt'])
-            && !resource.data.keys().hasAny(['archivedAt'])
-            && validInventoryArchiveUpdate(companyId, assetId))
-          || (resource.data.diff(request.resource.data).affectedKeys().hasAny(['archivedAt'])
-            && resource.data.keys().hasAny(['archivedAt'])
-            && validInventoryRestoreUpdate(companyId, assetId))
+          (resource.data.diff(request.resource.data).affectedKeys().hasAny(['latestEquipmentContractId'])
+            && validEquipmentHandoverUpdate(companyId, assetId))
+          ||
+          (!resource.data.diff(request.resource.data).affectedKeys().hasAny(['latestEquipmentContractId'])
+            && (
+              (resource.data.diff(request.resource.data).affectedKeys().hasOnly([
+                'name', 'categoryId', 'categoryName', 'manufacturer', 'model', 'serialNumber',
+                'status', 'assignedToUid', 'assignedToName', 'locationId', 'locationName',
+                'purchaseDate', 'lastMaintenanceDate', 'lastInspectionDate', 'notes',
+                'specifications', 'specificationTypes', 'updatedAt'
+              ])
+              && validInventoryAsset(companyId))
+              || (resource.data.diff(request.resource.data).affectedKeys().hasOnly([
+                'attachments', 'updatedAt'
+              ])
+              && !resource.data.keys().hasAny(['archivedAt'])
+              && validInventoryReportsUpdate(companyId, assetId))
+              || (resource.data.diff(request.resource.data).affectedKeys().hasAny(['archivedAt'])
+                && !resource.data.keys().hasAny(['archivedAt'])
+                && validInventoryArchiveUpdate(companyId, assetId))
+              || (resource.data.diff(request.resource.data).affectedKeys().hasAny(['archivedAt'])
+                && resource.data.keys().hasAny(['archivedAt'])
+                && validInventoryRestoreUpdate(companyId, assetId))
+            ))
         );
       allow delete: if false;
 
@@ -729,10 +847,26 @@ service cloud.firestore {
             : !getAfter(assetPath).data.keys().hasAny(['archivedAt']);
         }
 
+        function validEquipmentDeliveryHistory() {
+          let contractId = request.resource.data.keys().hasAny(['contractId'])
+            ? request.resource.data.contractId
+            : '';
+          let contractPath = /databases/$(database)/documents/companies/$(companyId)
+            /equipmentContracts/$(contractId);
+          return request.resource.data.type == 'delivery'
+            ? existsAfter(contractPath)
+              && getAfter(contractPath).data.assetId == assetId
+              && getAfter(contractPath).data.historyEntryId == entryId
+              && getAfter(contractPath).data.companyId == companyId
+              && getAfter(contractPath).data.deliveredByUid == request.auth.uid
+            : !request.resource.data.keys().hasAny(['contractId']);
+        }
+
         allow get, list: if canReadInventoryHistory();
         allow create: if tenantStaff(companyId)
           && validInventoryHistory()
           && validArchivedHistoryEntry()
+          && validEquipmentDeliveryHistory()
           && (!request.resource.data.keys().hasAny(['attachments'])
             || validInventoryAttachmentList(
               request.resource.data.attachments,
@@ -743,6 +877,13 @@ service cloud.firestore {
             ));
         allow update, delete: if false;
       }
+    }
+
+    match /companies/{companyId}/equipmentContracts/{contractId} {
+      allow get, list: if tenantStaff(companyId);
+      allow create: if tenantStaff(companyId)
+        && validEquipmentContract(companyId, contractId);
+      allow update, delete: if false;
     }
 
     match /companies/{companyId}/inventoryCategories/{categoryId} {

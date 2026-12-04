@@ -146,6 +146,13 @@ test('equipment expediente lists linked tickets with an action to open each one'
   assert.match(markup, /data-action="detail" data-id="ticket123456"/);
   assert.match(markup, /VSA-000001/);
   assert.match(markup, /Test request/);
+  const staffMarkup = renderInventoryDetailDialog(
+    { ...asset, latestEquipmentContractId: 'contract-1' },
+    [],
+    true,
+    false,
+  );
+  assert.match(staffMarkup, /data-action="open-equipment-contract" data-id="contract-1"/);
 });
 
 test('equipment search matches serial numbers and returns selectable results', () => {

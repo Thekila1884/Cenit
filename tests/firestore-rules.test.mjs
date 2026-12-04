@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, deleteField, doc, getDoc, getDocs, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, deleteField, deleteDoc, doc, getDoc, getDocs, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 const projectId = 'demo-cenit-rules';
 let testEnvironment;
@@ -42,6 +42,140 @@ beforeEach(async () => {
 
 after(async () => {
   await testEnvironment.cleanup();
+});
+
+async function seedEquipmentContractAsset() {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'users/recipient-1234'), {
+        uid: 'recipient-1234',
+        name: 'Recipient Example',
+        email: 'recipient@example.com',
+        department: 'Operations',
+        active: true,
+        role: 'user',
+        companyId: '1234',
+      }),
+      setDoc(doc(db, 'users/agent-5678'), {
+        uid: 'agent-5678',
+        name: 'Other Agent',
+        active: true,
+        role: 'agent',
+        companyId: '5678',
+      }),
+      setDoc(doc(db, 'companies/1234/inventoryAssets/contract-asset'), {
+        assetTag: 'IT-1234ABCD',
+        name: 'Laptop',
+        categoryName: 'Computers',
+        manufacturer: 'Example',
+        model: 'Model 1',
+        serialNumber: 'SN-123',
+        status: 'available',
+        assignedToUid: null,
+        assignedToName: null,
+      }),
+    ]);
+  });
+}
+
+function equipmentContractBatch(db, includeHistory = true) {
+  const assetRef = doc(db, 'companies/1234/inventoryAssets/contract-asset');
+  const contractRef = doc(db, 'companies/1234/equipmentContracts/contract-123');
+  const historyRef = doc(db, 'companies/1234/inventoryAssets/contract-asset/history/delivery-123');
+  const batch = writeBatch(db);
+  batch.update(assetRef, {
+    status: 'assigned',
+    assignedToUid: 'recipient-1234',
+    assignedToName: 'Recipient Example',
+    latestEquipmentContractId: contractRef.id,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(contractRef, {
+    companyId: '1234',
+    companyName: 'Example Company',
+    contractNumber: 'CT-AB12CD34',
+    assetId: 'contract-asset',
+    assetTag: 'IT-1234ABCD',
+    assetName: 'Laptop',
+    categoryName: 'Computers',
+    manufacturer: 'Example',
+    model: 'Model 1',
+    serialNumber: 'SN-123',
+    specifications: {},
+    recipientUid: 'recipient-1234',
+    recipientName: 'Recipient Example',
+    recipientEmail: 'recipient@example.com',
+    recipientDepartment: 'Operations',
+    previousRecipientUid: null,
+    previousRecipientName: null,
+    deliveredByUid: 'agent-1234',
+    deliveredByName: 'Agent Example',
+    condition: 'good',
+    accessories: 'Charger',
+    observations: '',
+    clauses: 'Equipment delivery terms',
+    historyEntryId: historyRef.id,
+    recipientSignature: 'data:image/png;base64,AA==',
+    delivererSignature: 'data:image/png;base64,AA==',
+    deliveredAt: serverTimestamp(),
+  });
+  if (includeHistory) {
+    batch.set(historyRef, {
+      type: 'delivery',
+      description: 'Contract delivered to Recipient Example',
+      contractId: contractRef.id,
+      actorUid: 'agent-1234',
+      actorName: 'Agent Example',
+      createdAt: serverTimestamp(),
+    });
+  }
+  return { batch, contractRef, assetRef };
+}
+
+test('allows an atomic equipment contract, assignment and delivery history for tenant staff', async () => {
+  await seedEquipmentContractAsset();
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const { batch, contractRef, assetRef } = equipmentContractBatch(agent);
+
+  await assertSucceeds(batch.commit());
+  await assertSucceeds(getDoc(contractRef));
+  const updatedAsset = await getDoc(assetRef);
+  assert.equal(updatedAsset.data().assignedToUid, 'recipient-1234');
+  assert.equal(updatedAsset.data().latestEquipmentContractId, contractRef.id);
+  await assertFails(updateDoc(contractRef, { clauses: 'Changed' }));
+  await assertFails(deleteDoc(contractRef));
+
+  const otherTenantAgent = testEnvironment.authenticatedContext('agent-5678', {
+    active: true,
+    role: 'agent',
+    companyId: '5678',
+  }).firestore();
+  await assertFails(getDoc(doc(otherTenantAgent, 'companies/1234/equipmentContracts/contract-123')));
+});
+
+test('rejects contracts that are not atomically linked to their asset history', async () => {
+  await seedEquipmentContractAsset();
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const { batch } = equipmentContractBatch(agent, false);
+
+  await assertFails(batch.commit());
+  await assertFails(setDoc(doc(agent, 'companies/1234/inventoryAssets/contract-asset/history/fake-delivery'), {
+    type: 'delivery',
+    description: 'Unlinked delivery',
+    contractId: 'missing-contract',
+    actorUid: 'agent-1234',
+    actorName: 'Agent Example',
+    createdAt: serverTimestamp(),
+  }));
 });
 
 test('requires a recent server-issued TOTP claim for administrators', async () => {

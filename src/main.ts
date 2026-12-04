@@ -42,6 +42,11 @@ import { renderCompanies } from './modules/companies-view';
 import { renderNotifications } from './modules/notifications-view';
 import { getConsoleErrorSnapshot, installConsoleErrorCapture } from './modules/console-error-capture';
 import {
+  renderEquipmentContractForm,
+  renderEquipmentContractPreview,
+  renderEquipmentContractsPage,
+} from './modules/equipment-contracts-view';
+import {
   buildReportsCsv,
   renderErrorReportDialog,
   renderErrorReports,
@@ -147,6 +152,8 @@ import {
   type InventoryHistoryEntry,
   type InventoryLocation,
   type InventoryStatus,
+  type EquipmentContract,
+  type EquipmentContractDraft,
   STATUS_LABELS,
   type Priority,
   type Role,
@@ -224,6 +231,12 @@ let inventoryArchiveFilter: InventoryArchiveFilter = 'active';
 let pendingInventoryAssetId = '';
 let inventorySubscriptions: Unsubscribe[] = [];
 let inventorySubscriptionCompanyId = '';
+let equipmentContracts: EquipmentContract[] = [];
+let equipmentContractsLoadError = '';
+let equipmentContractsLoading = false;
+let equipmentContractsSubscription: Unsubscribe | null = null;
+let equipmentContractsSubscriptionCompanyId = '';
+let equipmentContractDraft: EquipmentContractDraft | null = null;
 let inventoryScannerStop: (() => void) | null = null;
 let inventoryScannerGeneration = 0;
 let loginCompanyId = '';
@@ -794,6 +807,34 @@ function stopInventoryListeners() {
   inventorySubscriptionCompanyId = '';
 }
 
+function stopEquipmentContractsListener() {
+  equipmentContractsSubscription?.();
+  equipmentContractsSubscription = null;
+  equipmentContractsSubscriptionCompanyId = '';
+}
+
+function startEquipmentContractsListener() {
+  if (!profile || !isStaff() || equipmentContractsSubscriptionCompanyId === profile.companyId) return;
+  stopEquipmentContractsListener();
+  equipmentContractsSubscriptionCompanyId = profile.companyId;
+  equipmentContractsLoading = true;
+  equipmentContractsLoadError = '';
+  equipmentContractsSubscription = onSnapshot(
+    query(collection(db, 'companies', profile.companyId, 'equipmentContracts'), orderBy('deliveredAt', 'desc')),
+    (snapshot) => {
+      equipmentContracts = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as EquipmentContract);
+      equipmentContractsLoading = false;
+      equipmentContractsLoadError = '';
+      updateEquipmentContractsPage();
+    },
+    (error) => {
+      equipmentContractsLoadError = errorText(error);
+      equipmentContractsLoading = false;
+      updateEquipmentContractsPage();
+    },
+  );
+}
+
 function startInventoryListeners() {
   if (!profile || !currentUser || inventorySubscriptionCompanyId === profile.companyId) return;
   stopInventoryListeners();
@@ -809,6 +850,7 @@ function startInventoryListeners() {
     inventoryAssets.sort((a, b) => (b.updatedAt?.toMillis() ?? 0) - (a.updatedAt?.toMillis() ?? 0));
     inventoryLoading = false;
     inventoryLoadError = '';
+    if (activeView === 'contracts') updateEquipmentContractsPage();
     if (activeView === 'inventory') {
       updateInventoryPage();
       if (pendingInventoryAssetId) {
@@ -822,6 +864,7 @@ function startInventoryListeners() {
   }, (error) => {
     inventoryLoadError = errorText(error);
     inventoryLoading = false;
+    if (activeView === 'contracts') updateEquipmentContractsPage();
     if (activeView === 'inventory') updateInventoryPage();
   }));
   const categoryCollection = collection(db, 'companies', profile.companyId, 'inventoryCategories');
@@ -996,6 +1039,7 @@ function renderApp() {
   if (activeView === 'companies' && !isPlatformAdmin()) activeView = 'mine';
   if (activeView === 'tickets' && !isStaff()) activeView = 'mine';
   if (activeView === 'settings' && !isAdmin()) activeView = 'mine';
+  if (activeView === 'contracts' && !isStaff()) activeView = 'mine';
 
   const openCount = tickets.filter((ticket) => ticket.status !== 'resuelto').length;
   const myOpenCount = tickets.filter((ticket) => ticket.status !== 'resuelto'
@@ -1010,6 +1054,8 @@ function renderApp() {
       ? 'Notificaciones'
     : activeView === 'inventory'
       ? 'Inventario'
+    : activeView === 'contracts'
+      ? 'Contratos de equipos'
     : activeView === 'users'
       ? 'Usuarios'
       : activeView === 'tickets'
@@ -1030,6 +1076,8 @@ function renderApp() {
       ? 'Consulta los avisos sobre solicitudes, conversaciones y cambios.'
     : activeView === 'inventory'
       ? 'Consulta equipos, responsables, ubicaciones y mantenimiento.'
+    : activeView === 'contracts'
+      ? 'Registra la entrega de equipos, personaliza las condiciones y conserva las firmas en el expediente del activo.'
     : activeView === 'users'
       ? 'Filtra usuarios, administra su acceso y consulta la última conexión.'
       : activeView === 'tickets'
@@ -1055,6 +1103,7 @@ function renderApp() {
           </details>` : ''}
           <a class="nav-item ${activeView === 'notifications' ? 'selected' : ''}" href="${routeHref('notifications')}"><span>♢</span>Notificaciones<span class="nav-count" data-notification-count ${userNotifications.some((notification) => !notification.read) ? '' : 'hidden'}>${userNotifications.filter((notification) => !notification.read).length || ''}</span></a>
           <a class="nav-item ${activeView === 'inventory' ? 'selected' : ''}" href="${routeHref('inventory')}"><span>▤</span>Inventario</a>
+          ${isStaff() ? `<a class="nav-item ${activeView === 'contracts' ? 'selected' : ''}" href="${routeHref('contracts')}"><span>▧</span>Contratos de equipos</a>` : ''}
         </nav>
         <div class="sidebar-bottom">
           <div class="user-summary"><span class="avatar">${escapeHtml(profile.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase())}</span><span class="user-meta"><strong>${escapeHtml(profile.name)}</strong><small>${roleName(profile.role)}</small></span></div>
@@ -1071,7 +1120,7 @@ function renderApp() {
             <nav class="information-tabs" aria-label="Información de Cenit">
               <a class="information-tab ${activeView === 'reports' ? 'selected' : ''}" href="${routeHref('reports')}">Resumen de operación</a>
               <a class="information-tab ${activeView === 'error-reports' ? 'selected' : ''}" href="${routeHref('error-reports')}">Registros de errores</a>
-            </nav>` : activeView === 'companies' || activeView === 'inventory' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
+            </nav>` : activeView === 'companies' || activeView === 'inventory' || activeView === 'contracts' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
             ${activeView === 'users' ? '<button class="button primary" data-action="invite"><span>＋</span> Invitar usuario</button>' : activeView === 'settings' ? '' : '<button class="button primary" data-action="new-ticket"><span>＋</span> Nueva solicitud</button>'}
           </div>`}
           ${activeView === 'users' ? `<p class="notice">Empresa: <strong>${escapeHtml(companyName)}</strong> · Código ${escapeHtml(profile.companyId)}</p>` : ''}
@@ -1090,6 +1139,11 @@ function renderApp() {
               inventoryStatusFilter,
               inventoryCategoryFilter,
               inventoryArchiveFilter,
+            )
+            : activeView === 'contracts' ? renderEquipmentContractsPage(
+              equipmentContracts,
+              equipmentContractsLoading || inventoryLoading,
+              equipmentContractsLoadError || inventoryLoadError,
             )
             : activeView === 'settings' ? renderTicketSettings(
               ticketCategories,
@@ -1139,18 +1193,21 @@ async function renderCurrentRoute() {
     ? 'mine'
     : requestedRoute;
   if (((nextRoute === 'users' || nextRoute === 'reports' || nextRoute === 'error-reports' || nextRoute === 'settings') && !isAdmin())
-    || (nextRoute === 'tickets' && !isStaff())
+    || ((nextRoute === 'tickets' || nextRoute === 'contracts') && !isStaff())
     || (nextRoute === 'companies' && !isPlatformAdmin())) {
     nextRoute = 'mine';
   }
   activeView = nextRoute;
-  if (activeView === 'inventory') {
-    pendingInventoryAssetId = inventoryAssetIdFromHash(window.location.hash);
+  if (activeView === 'inventory' || activeView === 'contracts') {
+    pendingInventoryAssetId = activeView === 'inventory' ? inventoryAssetIdFromHash(window.location.hash) : '';
     startInventoryListeners();
+    if (activeView === 'contracts') startEquipmentContractsListener();
+    else stopEquipmentContractsListener();
   } else {
     stopInventoryScanner();
     pendingInventoryAssetId = '';
     stopInventoryListeners();
+    stopEquipmentContractsListener();
   }
   reportsLoadError = '';
   companiesLoadError = '';
@@ -1275,12 +1332,26 @@ function updateInventoryPage() {
   );
 }
 
-function showInventoryModal(content: string, layout: 'default' | 'form' | 'detail' = 'default') {
+function updateEquipmentContractsPage() {
+  const content = root!.querySelector<HTMLElement>('.page-content');
+  if (!content || activeView !== 'contracts') return;
+  content.innerHTML = renderEquipmentContractsPage(
+    equipmentContracts,
+    equipmentContractsLoading || inventoryLoading,
+    equipmentContractsLoadError || inventoryLoadError,
+  );
+}
+
+function showInventoryModal(
+  content: string,
+  layout: 'default' | 'form' | 'detail' | 'equipment-contract' = 'default',
+) {
   const dialog = root!.querySelector<HTMLDialogElement>('#modal');
   if (!dialog) return;
-  dialog.classList.remove('ticket-detail-modal', 'inventory-form-modal', 'inventory-detail-modal');
+  dialog.classList.remove('ticket-detail-modal', 'inventory-form-modal', 'inventory-detail-modal', 'equipment-contract-modal');
   if (layout === 'form') dialog.classList.add('inventory-form-modal');
   if (layout === 'detail') dialog.classList.add('inventory-detail-modal');
+  if (layout === 'equipment-contract') dialog.classList.add('equipment-contract-modal');
   dialog.onclose = null;
   dialog.innerHTML = content;
   if (!dialog.open) dialog.showModal();
@@ -2699,6 +2770,161 @@ async function handleInventoryRestore(form: HTMLFormElement) {
   }
 }
 
+function isEquipmentCondition(value: string): value is EquipmentContractDraft['condition'] {
+  return value === 'new' || value === 'good' || value === 'fair' || value === 'damaged';
+}
+
+function handleEquipmentContractPreview(form: HTMLFormElement) {
+  if (!profile || !currentUser || !isStaff()) return showToast('Solo el personal de soporte puede preparar contratos.');
+  const data = new FormData(form);
+  const asset = inventoryAssets.find((item) => item.id === String(data.get('assetId') ?? ''));
+  const recipient = users.find((item) => item.uid === String(data.get('recipientUid') ?? '') && item.active);
+  const condition = String(data.get('condition') ?? '');
+  const accessories = String(data.get('accessories') ?? '').trim();
+  const observations = String(data.get('observations') ?? '').trim();
+  const clauses = String(data.get('clauses') ?? '').trim();
+  if (!asset || asset.archivedAt || !['available', 'assigned'].includes(asset.status)) {
+    return showToast('El equipo seleccionado ya no está disponible para entrega.');
+  }
+  if (!recipient || recipient.companyId !== profile.companyId) {
+    return showToast('Selecciona una persona activa de esta empresa.');
+  }
+  if (!isEquipmentCondition(condition)
+    || accessories.length > 500 || observations.length > 1000
+    || !clauses || clauses.length > 4000) {
+    return showToast('Revisa la condición, accesorios, observaciones y cláusulas del contrato.');
+  }
+  equipmentContractDraft = {
+    companyId: profile.companyId,
+    companyName: companyName || profile.companyId,
+    contractNumber: `CT-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+    assetId: asset.id,
+    assetTag: asset.assetTag,
+    assetName: asset.name,
+    categoryName: inventoryCategories.find((item) => item.id === asset.categoryId)?.name ?? asset.categoryName,
+    manufacturer: asset.manufacturer,
+    model: asset.model,
+    serialNumber: asset.serialNumber,
+    specifications: Object.fromEntries(Object.entries(asset.specifications ?? {})
+      .filter(([name, value]) => name.length <= 60 && typeof value === 'string' && value.trim() && value.length <= 200)
+      .slice(0, 30)),
+    recipientUid: recipient.uid,
+    recipientName: recipient.name,
+    recipientEmail: recipient.email,
+    recipientDepartment: recipient.department,
+    previousRecipientUid: asset.assignedToUid,
+    previousRecipientName: asset.assignedToName,
+    deliveredByUid: currentUser.uid,
+    deliveredByName: profile.name,
+    condition,
+    accessories,
+    observations,
+    clauses,
+    preparedAt: new Date(),
+  };
+  showInventoryModal(renderEquipmentContractPreview(equipmentContractDraft, true), 'equipment-contract');
+}
+
+function equipmentContractSignatures() {
+  const recipient = root!.querySelector<HTMLCanvasElement>('[data-equipment-signature="recipient"]');
+  const deliverer = root!.querySelector<HTMLCanvasElement>('[data-equipment-signature="deliverer"]');
+  if (!recipient?.dataset.signed || !deliverer?.dataset.signed) {
+    showToast('Ambas personas deben dibujar su firma antes de guardar.');
+    return null;
+  }
+  const recipientSignature = recipient.toDataURL('image/png');
+  const delivererSignature = deliverer.toDataURL('image/png');
+  if (recipientSignature.length > 100000 || delivererSignature.length > 100000) {
+    showToast('Una firma supera el tamaño permitido. Vuelve a dibujarla con trazos más sencillos.');
+    return null;
+  }
+  return { recipientSignature, delivererSignature };
+}
+
+async function handleEquipmentContractSave() {
+  if (!profile || !currentUser || !isStaff() || !equipmentContractDraft) {
+    return showToast('No se pudo identificar la entrega o no tienes permiso para guardarla.');
+  }
+  const signatures = equipmentContractSignatures();
+  if (!signatures) return;
+  const asset = inventoryAssets.find((item) => item.id === equipmentContractDraft!.assetId);
+  if (!asset || asset.archivedAt || !['available', 'assigned'].includes(asset.status)) {
+    return showToast('El equipo ya no está disponible. Actualiza la lista y prepara otra entrega.');
+  }
+
+  const draft = equipmentContractDraft;
+  const contractRef = doc(collection(db, 'companies', profile.companyId, 'equipmentContracts'));
+  const assetRef = doc(db, 'companies', profile.companyId, 'inventoryAssets', draft.assetId);
+  const historyRef = doc(collection(assetRef, 'history'));
+  const { preparedAt: _preparedAt, ...contractData } = draft;
+  setBusy(true);
+  try {
+    const batch = writeBatch(db);
+    batch.update(assetRef, {
+      status: 'assigned',
+      assignedToUid: draft.recipientUid,
+      assignedToName: draft.recipientName,
+      latestEquipmentContractId: contractRef.id,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(contractRef, {
+      ...contractData,
+      historyEntryId: historyRef.id,
+      ...signatures,
+      deliveredAt: serverTimestamp(),
+    });
+    batch.set(historyRef, {
+      type: 'delivery',
+      description: `Contrato ${draft.contractNumber} entregado a ${draft.recipientName}`,
+      contractId: contractRef.id,
+      actorUid: currentUser.uid,
+      actorName: profile.name,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    const savedContract: EquipmentContract = {
+      ...contractData,
+      id: contractRef.id,
+      historyEntryId: historyRef.id,
+      ...signatures,
+      deliveredAt: Timestamp.now(),
+    };
+    equipmentContracts = [savedContract, ...equipmentContracts.filter((item) => item.id !== savedContract.id)];
+    inventoryAssets = inventoryAssets.map((item) => item.id === asset.id ? {
+      ...item,
+      status: 'assigned',
+      assignedToUid: draft.recipientUid,
+      assignedToName: draft.recipientName,
+      latestEquipmentContractId: contractRef.id,
+      updatedAt: savedContract.deliveredAt,
+    } : item);
+    equipmentContractDraft = null;
+    updateInventoryPage();
+    showInventoryModal(renderEquipmentContractPreview(savedContract, false), 'equipment-contract');
+    showToast('Contrato guardado; la asignación y la bitácora del equipo quedaron registradas.');
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function openEquipmentContract(id: string) {
+  if (!profile || !isStaff()) return showToast('No tienes permiso para consultar contratos.');
+  try {
+    const contract = equipmentContracts.find((item) => item.id === id);
+    const savedContract = contract ?? await getDoc(doc(db, 'companies', profile.companyId, 'equipmentContracts', id))
+      .then((snapshot) => snapshot.exists()
+        ? { id: snapshot.id, ...snapshot.data() } as EquipmentContract
+        : null);
+    if (!savedContract) return showToast('No se encontró el contrato solicitado.');
+    showInventoryModal(renderEquipmentContractPreview(savedContract, false), 'equipment-contract');
+  } catch (error) {
+    showToast(`No se pudo abrir el contrato. ${errorText(error)}`);
+  }
+}
+
 function selectTicketAsset(button: HTMLButtonElement) {
   if (!isStaff()) return showToast('Solo un administrador o agente puede vincular un equipo.');
   const section = button.closest<HTMLElement>('.ticket-equipment-link');
@@ -3421,6 +3647,74 @@ async function uploadErrorReportAttachments(form: HTMLFormElement) {
   }
 }
 
+root.addEventListener('pointerdown', (event) => {
+  const canvas = event.target instanceof HTMLCanvasElement
+    ? event.target.closest<HTMLCanvasElement>('[data-equipment-signature]')
+    : null;
+  if (!canvas) return;
+  const bounds = canvas.getBoundingClientRect();
+  const context = canvas.getContext('2d');
+  if (!context || !bounds.width || !bounds.height) return;
+  event.preventDefault();
+  canvas.setPointerCapture(event.pointerId);
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  delete canvas.dataset.signed;
+  delete canvas.dataset.hasStroke;
+  canvas.dataset.drawing = 'true';
+  context.beginPath();
+  context.moveTo(
+    (event.clientX - bounds.left) * canvas.width / bounds.width,
+    (event.clientY - bounds.top) * canvas.height / bounds.height,
+  );
+  context.strokeStyle = '#18243a';
+  context.lineWidth = Math.max(3, canvas.width / bounds.width * 2.4);
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+});
+
+root.addEventListener('pointermove', (event) => {
+  const canvas = event.target instanceof HTMLCanvasElement
+    ? event.target.closest<HTMLCanvasElement>('[data-equipment-signature]')
+    : null;
+  if (!canvas?.dataset.drawing) return;
+  const bounds = canvas.getBoundingClientRect();
+  const context = canvas.getContext('2d');
+  if (!context || !bounds.width || !bounds.height) return;
+  event.preventDefault();
+  context.lineTo(
+    (event.clientX - bounds.left) * canvas.width / bounds.width,
+    (event.clientY - bounds.top) * canvas.height / bounds.height,
+  );
+  context.stroke();
+  canvas.dataset.hasStroke = 'true';
+});
+
+root.addEventListener('pointerup', (event) => {
+  const canvas = event.target instanceof HTMLCanvasElement
+    ? event.target.closest<HTMLCanvasElement>('[data-equipment-signature]')
+    : null;
+  if (!canvas?.dataset.drawing) return;
+  delete canvas.dataset.drawing;
+  if (canvas.dataset.hasStroke) canvas.dataset.signed = 'true';
+  delete canvas.dataset.hasStroke;
+  const canvases = root!.querySelectorAll<HTMLCanvasElement>('[data-equipment-signature]');
+  const saveButton = root!.querySelector<HTMLButtonElement>('[data-action="save-equipment-contract"]');
+  if (saveButton) saveButton.disabled = [...canvases].some((item) => !item.dataset.signed);
+});
+
+root.addEventListener('pointercancel', (event) => {
+  const canvas = event.target instanceof HTMLCanvasElement
+    ? event.target.closest<HTMLCanvasElement>('[data-equipment-signature]')
+    : null;
+  if (!canvas?.dataset.drawing) return;
+  canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+  delete canvas.dataset.drawing;
+  delete canvas.dataset.hasStroke;
+  delete canvas.dataset.signed;
+  const saveButton = root!.querySelector<HTMLButtonElement>('[data-action="save-equipment-contract"]');
+  if (saveButton) saveButton.disabled = true;
+});
+
 root.addEventListener('submit', (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
@@ -3444,6 +3738,7 @@ root.addEventListener('submit', (event) => {
   if (form.id === 'inventory-log-form') void handleInventoryLogSave(form);
   if (form.id === 'inventory-archive-form') void handleInventoryArchive(form);
   if (form.id === 'inventory-restore-form') void handleInventoryRestore(form);
+  if (form.id === 'equipment-contract-form') handleEquipmentContractPreview(form);
   if (form.id === 'ticket-cancel-form') void handleTicketCancellation(form);
   if (form.id === 'invite-form') void handleInvite(form);
   if (form.id === 'user-department-form') void handleUserDepartmentSave(form);
@@ -3702,7 +3997,33 @@ root.addEventListener('click', async (event) => {
   if (!button) return;
   const action = button.dataset.action;
 
-  if (action === 'mark-notification-read') {
+  if (action === 'new-equipment-contract') {
+    if (!isStaff()) return showToast('Solo el personal de soporte puede preparar contratos.');
+    equipmentContractDraft = null;
+    showInventoryModal(renderEquipmentContractForm(inventoryAssets, users), 'equipment-contract');
+  } else if (action === 'edit-equipment-contract') {
+    if (!equipmentContractDraft) return showToast('No se pudo recuperar el borrador del contrato.');
+    showInventoryModal(renderEquipmentContractForm(inventoryAssets, users, equipmentContractDraft), 'equipment-contract');
+  } else if (action === 'save-equipment-contract') {
+    await handleEquipmentContractSave();
+  } else if (action === 'open-equipment-contract' && button.dataset.id) {
+    await openEquipmentContract(button.dataset.id);
+  } else if (action === 'print-equipment-contract') {
+    if (!isStaff() || !root!.querySelector('#equipment-contract-print-area')) {
+      return showToast('No se pudo preparar la impresión del contrato.');
+    }
+    window.print();
+  } else if (action === 'clear-equipment-signature') {
+    const role = button.dataset.signature;
+    const canvas = role === 'recipient' || role === 'deliverer'
+      ? root!.querySelector<HTMLCanvasElement>(`[data-equipment-signature="${role}"]`)
+      : null;
+    if (!canvas) return showToast('No se encontró el área de firma.');
+    canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+    delete canvas.dataset.signed;
+    const saveButton = root!.querySelector<HTMLButtonElement>('[data-action="save-equipment-contract"]');
+    if (saveButton) saveButton.disabled = true;
+  } else if (action === 'mark-notification-read') {
     const notificationId = button.dataset.id;
     if (notificationId) void markNotificationRead(notificationId);
   } else if (action === 'mark-all-notifications-read') {
@@ -4041,6 +4362,7 @@ onIdTokenChanged(auth, async (user) => {
     lastProcessedIdToken = '';
     stopInventoryScanner();
     stopInventoryListeners();
+    stopEquipmentContractsListener();
     stopNotificationListener();
     profile = null;
     platformAdminAccess = false;
@@ -4067,6 +4389,10 @@ onIdTokenChanged(auth, async (user) => {
     inventoryLocations = [];
     inventoryLoadError = '';
     inventoryLoading = false;
+    equipmentContracts = [];
+    equipmentContractsLoadError = '';
+    equipmentContractsLoading = false;
+    equipmentContractDraft = null;
     inventorySearch = '';
     inventoryStatusFilter = '';
     inventoryCategoryFilter = '';
@@ -4101,6 +4427,7 @@ onIdTokenChanged(auth, async (user) => {
       platformAdminAccess = false;
       stopInventoryScanner();
       stopInventoryListeners();
+      stopEquipmentContractsListener();
       stopNotificationListener();
       tickets = [];
       ticketAssetDrafts.clear();
@@ -4115,6 +4442,10 @@ onIdTokenChanged(auth, async (user) => {
       inventoryLocations = [];
       inventoryLoadError = '';
       inventoryLoading = false;
+      equipmentContracts = [];
+      equipmentContractsLoadError = '';
+      equipmentContractsLoading = false;
+      equipmentContractDraft = null;
       pendingInventoryAssetId = '';
       if (syncResult.emailVerified !== true) {
         root!.innerHTML = renderAdminEmailVerificationView(user.email ?? '');
@@ -4128,6 +4459,7 @@ onIdTokenChanged(auth, async (user) => {
       platformAdminAccess = false;
       stopInventoryScanner();
       stopInventoryListeners();
+      stopEquipmentContractsListener();
       stopNotificationListener();
       tickets = [];
       ticketAssetDrafts.clear();
@@ -4141,6 +4473,10 @@ onIdTokenChanged(auth, async (user) => {
       inventoryLocations = [];
       inventoryLoadError = '';
       inventoryLoading = false;
+      equipmentContracts = [];
+      equipmentContractsLoadError = '';
+      equipmentContractsLoading = false;
+      equipmentContractDraft = null;
       pendingInventoryAssetId = '';
       pendingLoginEmail = user.email ?? pendingLoginEmail;
       pendingLoginCompanyId = typeof syncResult.companyId === 'string'
