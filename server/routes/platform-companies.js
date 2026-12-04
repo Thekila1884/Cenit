@@ -5,6 +5,11 @@ import { isSameOrigin, isValidEmail } from '../request-guards.js';
 import { isValidCompanyId } from '../tenant-auth.js';
 import { PLATFORM_COMPANY_ID, requirePlatformAdmin } from '../platform-auth.js';
 import { sendEmail } from '../resend.js';
+import {
+  buildPlatformNotificationTestEmail,
+  isNotificationTestEvent,
+  parseNotificationTestAttachments,
+} from '../platform-notification-test.js';
 
 function responseStatus(company) {
   if (company.status === 'deleted') return 'deleted';
@@ -167,8 +172,54 @@ export default async function handler(request, response) {
 
   try {
     const services = await getFirebaseAdmin();
-    await requirePlatformAdmin(request, services.auth, services.db);
+    const platformAdmin = await requirePlatformAdmin(request, services.auth, services.db);
     const data = request.body && typeof request.body === 'object' ? request.body : {};
+    if (data.action === 'test-notification') {
+      const companyId = typeof data.companyId === 'string' ? data.companyId.trim() : '';
+      if (!isValidCompanyId(companyId) || !isNotificationTestEvent(data.eventType)) {
+        throw new HttpError(400, 'Selecciona una empresa y un tipo de notificación válidos.');
+      }
+
+      const recipient = typeof platformAdmin.email === 'string'
+        ? platformAdmin.email.trim().toLowerCase()
+        : '';
+      if (!isValidEmail(recipient)) {
+        throw new HttpError(403, 'La cuenta de plataforma no tiene un correo válido para recibir la prueba.');
+      }
+      const companySnapshot = await services.db.doc(`companies/${companyId}`).get();
+      if (!companySnapshot.exists) throw new HttpError(404, 'No se encontró la empresa seleccionada.');
+      if (companySnapshot.get('active') !== true) {
+        throw new HttpError(409, 'Solo puedes probar notificaciones de una empresa activa.');
+      }
+
+      let attachments;
+      try {
+        attachments = parseNotificationTestAttachments(data.attachments);
+      } catch (error) {
+        throw new HttpError(400, error instanceof Error ? error.message : 'Los adjuntos no son válidos.');
+      }
+      const companyName = typeof companySnapshot.get('name') === 'string'
+        ? companySnapshot.get('name')
+        : companyId;
+      const email = buildPlatformNotificationTestEmail({
+        eventType: data.eventType,
+        companyName,
+        companyId,
+        recipient,
+        applicationOrigin: request.headers.origin,
+        attachments,
+      });
+      await sendEmail(
+        recipient,
+        email.subject,
+        email.text,
+        undefined,
+        undefined,
+        { html: email.html, attachments },
+      );
+      return response.status(200).json({ sent: true, recipient, eventType: data.eventType });
+    }
+
     if (data.action === 'list') {
       const snapshot = await services.db.collection('companies').get();
       const companies = snapshot.docs.map((item) => {

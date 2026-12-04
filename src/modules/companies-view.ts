@@ -1,5 +1,6 @@
 import { escapeHtml } from './escape-html';
 import type { CompanySummary } from '../types';
+import { TICKET_ATTACHMENT_ACCEPT } from './ticket-attachments';
 
 const statusLabels: Record<CompanySummary['status'], string> = {
   active: 'Activa',
@@ -7,9 +8,47 @@ const statusLabels: Record<CompanySummary['status'], string> = {
   deleted: 'Eliminada',
 };
 
-export function renderCompanies(companies: CompanySummary[], error = '') {
+export function renderCompanies(companies: CompanySummary[], error = '', platformEmail = '') {
+  const activeCompanies = companies.filter((company) => company.status === 'active');
+  const notificationTypes = [
+    ['newTicket', 'Nueva solicitud'],
+    ['newComment', 'Nuevo comentario'],
+    ['assignment', 'Cambio de asignación'],
+    ['statusChange', 'Cambio de estado'],
+    ['errorReport', 'Reporte de error'],
+  ];
   return `
     <div class="company-management">
+      <section class="company-notification-test-card">
+        <div class="company-notification-test-heading">
+          <div>
+            <p class="eyebrow">HERRAMIENTA DE SOPORTE</p>
+            <h2>Prueba de notificaciones</h2>
+            <p>Envía un ejemplo del evento seleccionado para revisar el diseño del correo y sus adjuntos.</p>
+          </div>
+          <span class="company-test-badge">Solo prueba</span>
+        </div>
+        <p class="company-test-recipient">Destinatario único: <strong>${escapeHtml(platformEmail || 'Correo de la cuenta de plataforma')}</strong></p>
+        <form id="company-notification-test-form">
+          <label>Empresa de ejemplo
+            <select name="companyId" required ${activeCompanies.length ? '' : 'disabled'}>
+              <option value="" selected disabled>Selecciona una empresa activa</option>
+              ${activeCompanies.map((company) => `<option value="${escapeHtml(company.companyId)}">${escapeHtml(company.name)} · ${escapeHtml(company.companyId)}</option>`).join('')}
+            </select>
+          </label>
+          <label>Tipo de notificación
+            <select name="eventType" required>
+              ${notificationTypes.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
+            </select>
+          </label>
+          <label>Adjuntar documentos o imágenes
+            <input id="company-notification-test-files" name="attachments" type="file" accept="${TICKET_ATTACHMENT_ACCEPT}" multiple ${activeCompanies.length ? '' : 'disabled'}>
+          </label>
+          <div class="company-test-files" data-company-test-files aria-live="polite"></div>
+          <p class="company-test-note">La prueba se enviará solo por Resend a tu correo. No notificará a usuarios ni guardará los archivos en la empresa. Máximo 5 archivos y 2 MiB en total.</p>
+          <button class="button primary" type="submit" ${activeCompanies.length && platformEmail ? '' : 'disabled'}>Enviar correo de prueba</button>
+        </form>
+      </section>
       <section class="company-create-card">
         <div>
           <p class="eyebrow">NUEVO CLIENTE</p>

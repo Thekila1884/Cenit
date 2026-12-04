@@ -217,6 +217,8 @@ const today = () => {
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
   return date.toISOString().slice(0, 10);
 };
+const maxNotificationTestAttachmentBytes = 2 * 1024 * 1024;
+const maxNotificationTestAttachments = 5;
 
 const isStaff = () => profile?.role === 'admin' || profile?.role === 'agent';
 const isAdmin = () => profile?.role === 'admin';
@@ -261,7 +263,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 async function postVercelApi(
   path: string,
-  payload: Record<string, string>,
+  payload: Record<string, unknown>,
   idToken?: string,
 ): Promise<Record<string, unknown>> {
   const response = await fetch(path, {
@@ -995,7 +997,7 @@ function renderApp() {
           </div>`}
           ${activeView === 'users' ? `<p class="notice">Empresa: <strong>${escapeHtml(companyName)}</strong> · Código ${escapeHtml(profile.companyId)}</p>` : ''}
           ${ticketSettingsError && activeView !== 'settings' ? `<div class="notice error" role="alert">No se pudo cargar la configuración de tickets: ${escapeHtml(ticketSettingsError)}</div>` : ''}
-          ${activeView === 'companies' ? renderCompanies(companies, companiesLoadError)
+          ${activeView === 'companies' ? renderCompanies(companies, companiesLoadError, currentUser?.email ?? '')
             : activeView === 'inventory' ? renderInventoryPage(
               inventoryAssets,
               inventoryCategories,
@@ -1607,6 +1609,73 @@ async function handleCompanyCreate(form: HTMLFormElement) {
     renderApp();
     form.reset();
     showToast(`Empresa creada. ID ${result.companyId}; invitación enviada al administrador.`);
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
+function notificationTestAttachmentError(files: File[]) {
+  if (files.length > maxNotificationTestAttachments) {
+    return `Puedes adjuntar hasta ${maxNotificationTestAttachments} archivos por prueba.`;
+  }
+  let totalBytes = 0;
+  for (const file of files) {
+    if (!file.name || file.name.length > 255 || file.size <= 0 || !ticketAttachmentContentType(file)) {
+      return `Verifica el nombre o tipo del archivo ${file.name || 'seleccionado'}.`;
+    }
+    totalBytes += file.size;
+    if (totalBytes > maxNotificationTestAttachmentBytes) {
+      return 'Los archivos de prueba no pueden superar 2 MiB en total.';
+    }
+  }
+  return '';
+}
+
+async function fileToBase64(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  }
+  return btoa(binary);
+}
+
+async function handleCompanyNotificationTest(form: HTMLFormElement) {
+  if (!isPlatformAdmin() || !currentUser) return;
+  const data = new FormData(form);
+  const companyId = String(data.get('companyId') ?? '').trim();
+  const eventType = String(data.get('eventType') ?? '');
+  const input = form.querySelector<HTMLInputElement>('[name="attachments"]');
+  const files = Array.from(input?.files ?? []);
+  const validationError = notificationTestAttachmentError(files);
+  if (!companyId) return showToast('Selecciona una empresa activa para probar.');
+  if (validationError) return showToast(validationError);
+
+  setBusy(true);
+  try {
+    const attachments = await Promise.all(files.map(async (file) => {
+      const contentType = ticketAttachmentContentType(file);
+      if (!contentType) throw new Error(`El tipo de archivo no está permitido: ${file.name}`);
+      return {
+        name: file.name,
+        contentType,
+        size: file.size,
+        content: await fileToBase64(file),
+      };
+    }));
+    const result = await postVercelApi('/api/platform-companies', {
+      action: 'test-notification',
+      companyId,
+      eventType,
+      attachments,
+    }, await currentUser.getIdToken());
+    if (result.sent !== true) throw new Error('El servicio no confirmó el envío del correo de prueba.');
+    const recipient = typeof result.recipient === 'string' ? result.recipient : currentUser.email;
+    form.reset();
+    form.querySelector<HTMLElement>('[data-company-test-files]')?.replaceChildren();
+    showToast(`Correo de prueba enviado a ${recipient ?? 'tu cuenta de plataforma'}.`);
   } catch (error) {
     showToast(errorText(error));
   } finally {
@@ -2798,6 +2867,7 @@ root.addEventListener('submit', (event) => {
   if (form.id === 'user-department-form') void handleUserDepartmentSave(form);
   if (form.id === 'comment-form') void handleComment(form);
   if (form.id === 'company-create-form') void handleCompanyCreate(form);
+  if (form.id === 'company-notification-test-form') void handleCompanyNotificationTest(form);
 });
 
 root.addEventListener('input', (event) => {
@@ -2841,6 +2911,25 @@ root.addEventListener('input', (event) => {
 
 root.addEventListener('change', (event) => {
   const target = event.target;
+  if (target instanceof HTMLInputElement && target.id === 'company-notification-test-files') {
+    const files = Array.from(target.files ?? []);
+    const preview = target.form?.querySelector<HTMLElement>('[data-company-test-files]');
+    if (preview) {
+      preview.replaceChildren();
+      const error = notificationTestAttachmentError(files);
+      preview.classList.toggle('has-error', Boolean(error));
+      if (error) {
+        preview.textContent = error;
+      } else {
+        files.forEach((file) => {
+          const item = document.createElement('span');
+          item.textContent = `${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MiB)`;
+          preview.append(item);
+        });
+      }
+    }
+    return;
+  }
   if (target instanceof HTMLSelectElement && target.matches('[data-error-report-company-filter]')) {
     if (!isPlatformAdmin()) return showToast('No tienes permiso para filtrar reportes por empresa.');
     errorReportsCompanyFilter = target.value;

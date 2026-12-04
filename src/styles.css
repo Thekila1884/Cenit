@@ -177,12 +177,25 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .agent-name b { font-weight: 500; }
 .system-empty-row { padding: 22px 14px; color: #91a1bd; }
 .company-management { display: grid; gap: 20px; }
-.company-create-card, .company-list-card { padding: 22px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+.company-create-card, .company-list-card, .company-notification-test-card { padding: 22px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
 .company-create-card h2, .company-list-heading h2 { margin: 0 0 6px; font-size: 19px; }
 .company-create-card > div > p:last-child, .company-list-heading p { margin: 0; color: var(--muted); font-size: 12px; }
 .company-create-card form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 12px; margin-top: 20px; }
 .company-create-card label { display: grid; gap: 6px; color: #44515d; font-size: 12px; font-weight: 600; }
 .company-create-card input { width: 100%; min-height: 41px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: white; font-size: 13px; font-weight: 400; }
+.company-notification-test-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.company-notification-test-heading h2 { margin: 0 0 6px; font-size: 19px; }
+.company-notification-test-heading p:last-child { margin: 0; color: var(--muted); font-size: 12px; }
+.company-test-badge { flex: none; padding: 6px 9px; border-radius: 999px; color: #16634b; background: #e7f6ee; font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.company-test-recipient { margin: 16px 0; padding: 10px 12px; border-radius: 8px; color: #44515d; background: #f3f6fa; font-size: 12px; overflow-wrap: anywhere; }
+.company-notification-test-card form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 12px; }
+.company-notification-test-card label { display: grid; gap: 6px; color: #44515d; font-size: 12px; font-weight: 600; }
+.company-notification-test-card input, .company-notification-test-card select { width: 100%; min-height: 41px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: white; font-size: 13px; font-weight: 400; }
+.company-test-files, .company-test-note { grid-column: 1 / -1; }
+.company-test-files { display: flex; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 11px; }
+.company-test-files span { max-width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; overflow-wrap: anywhere; }
+.company-test-files.has-error { color: #b6332e; }
+.company-test-note { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .company-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
 .company-table-wrap { overflow-x: auto; }
 .company-table { min-width: 760px; }
@@ -338,7 +351,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .agent-table { overflow-x: auto; }
   .agent-table-head, .agent-table-row { min-width: 650px; }
   .company-create-card form { grid-template-columns: 1fr; }
-  .company-create-card, .company-list-card { padding: 16px; }
+  .company-create-card, .company-list-card, .company-notification-test-card { padding: 16px; }
+  .company-notification-test-card form { grid-template-columns: 1fr; }
+  .company-test-files, .company-test-note { grid-column: auto; }
   .inventory-config-columns { grid-template-columns: 1fr; }
   .inventory-toolbar { flex-wrap: wrap; }
   .inventory-toolbar .search { flex-basis: 100%; }
