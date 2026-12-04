@@ -1,9 +1,9 @@
-import { getFirebaseAdmin } from '../server/firebase-admin.js';
-import { HttpError } from '../server/http-error.js';
-import { isSameOrigin } from '../server/request-guards.js';
-import { isValidCompanyId } from '../server/tenant-auth.js';
-import { requirePlatformAdmin } from '../server/platform-auth.js';
-import { isValidErrorReportAttachment } from '../server/error-report-attachments.js';
+import { getFirebaseAdmin } from '../firebase-admin.js';
+import { HttpError } from '../http-error.js';
+import { isSameOrigin } from '../request-guards.js';
+import { isValidCompanyId } from '../tenant-auth.js';
+import { requirePlatformAdmin } from '../platform-auth.js';
+import { isValidErrorReportAttachment } from '../error-report-attachments.js';
 
 function serializeReport(snapshot, companyNames) {
   const report = snapshot.data();

@@ -1,4 +1,19 @@
 {
+  "rewrites": [
+    { "source": "/api/admin-mfa", "destination": "/api/index?route=admin-mfa" },
+    { "source": "/api/contact-sales", "destination": "/api/index?route=contact-sales" },
+    { "source": "/api/delete-user", "destination": "/api/index?route=delete-user" },
+    { "source": "/api/error-report-attachments", "destination": "/api/index?route=error-report-attachments" },
+    { "source": "/api/inventory-attachments", "destination": "/api/index?route=inventory-attachments" },
+    { "source": "/api/invite-user", "destination": "/api/index?route=invite-user" },
+    { "source": "/api/platform-companies", "destination": "/api/index?route=platform-companies" },
+    { "source": "/api/platform-error-reports", "destination": "/api/index?route=platform-error-reports" },
+    { "source": "/api/send-error-report", "destination": "/api/index?route=send-error-report" },
+    { "source": "/api/send-platform-notification", "destination": "/api/index?route=send-platform-notification" },
+    { "source": "/api/sync-user-profile", "destination": "/api/index?route=sync-user-profile" },
+    { "source": "/api/ticket-attachments", "destination": "/api/index?route=ticket-attachments" },
+    { "source": "/api/update-user-department", "destination": "/api/index?route=update-user-department" }
+  ],
   "headers": [
     {
       "source": "/(.*)",

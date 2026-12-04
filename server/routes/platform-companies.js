@@ -1,10 +1,10 @@
 import { randomInt, randomBytes } from 'node:crypto';
-import { getFirebaseAdmin } from '../server/firebase-admin.js';
-import { HttpError } from '../server/http-error.js';
-import { isSameOrigin, isValidEmail } from '../server/request-guards.js';
-import { isValidCompanyId } from '../server/tenant-auth.js';
-import { PLATFORM_COMPANY_ID, requirePlatformAdmin } from '../server/platform-auth.js';
-import { sendEmail } from '../server/resend.js';
+import { getFirebaseAdmin } from '../firebase-admin.js';
+import { HttpError } from '../http-error.js';
+import { isSameOrigin, isValidEmail } from '../request-guards.js';
+import { isValidCompanyId } from '../tenant-auth.js';
+import { PLATFORM_COMPANY_ID, requirePlatformAdmin } from '../platform-auth.js';
+import { sendEmail } from '../resend.js';
 
 function responseStatus(company) {
   if (company.status === 'deleted') return 'deleted';

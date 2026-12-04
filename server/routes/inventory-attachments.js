@@ -1,8 +1,8 @@
-import { getFirebaseAdmin } from '../server/firebase-admin.js';
-import { HttpError } from '../server/http-error.js';
-import { isSameOrigin } from '../server/request-guards.js';
-import { getSupabaseStorage } from '../server/supabase-storage.js';
-import { requireTenantUser } from '../server/tenant-auth.js';
+import { getFirebaseAdmin } from '../firebase-admin.js';
+import { HttpError } from '../http-error.js';
+import { isSameOrigin } from '../request-guards.js';
+import { getSupabaseStorage } from '../supabase-storage.js';
+import { requireTenantUser } from '../tenant-auth.js';
 
 const maxAttachments = 5;
 const maxAttachmentSize = 20 * 1024 * 1024;

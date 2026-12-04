@@ -1,5 +1,5 @@
-import { sendSupportEmail } from '../server/resend.js';
-import { isRateLimited, isSameOrigin, isValidEmail } from '../server/request-guards.js';
+import { sendSupportEmail } from '../resend.js';
+import { isRateLimited, isSameOrigin, isValidEmail } from '../request-guards.js';
 
 const plans = new Map([
   ['basico', 'Básico'],

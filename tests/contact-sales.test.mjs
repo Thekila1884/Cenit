@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
-import handler from '../api/contact-sales.js';
+import handler from '../server/routes/contact-sales.js';
 
 function createResponse() {
   return {

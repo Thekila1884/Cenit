@@ -1,9 +1,9 @@
-import { getFirebaseAdmin } from '../server/firebase-admin.js';
-import { HttpError } from '../server/http-error.js';
-import { isSameOrigin } from '../server/request-guards.js';
-import { getSupabaseStorage } from '../server/supabase-storage.js';
-import { isValidCompanyId, requireTenantUser } from '../server/tenant-auth.js';
-import { requirePlatformAdmin } from '../server/platform-auth.js';
+import { getFirebaseAdmin } from '../firebase-admin.js';
+import { HttpError } from '../http-error.js';
+import { isSameOrigin } from '../request-guards.js';
+import { getSupabaseStorage } from '../supabase-storage.js';
+import { isValidCompanyId, requireTenantUser } from '../tenant-auth.js';
+import { requirePlatformAdmin } from '../platform-auth.js';
 import {
   ERROR_REPORT_ATTACHMENT_CONTENT_TYPES,
   MAX_ERROR_REPORT_ATTACHMENTS,
@@ -11,7 +11,7 @@ import {
   errorReportAttachmentPath,
   isSafeErrorReportSegment,
   isValidErrorReportAttachment,
-} from '../server/error-report-attachments.js';
+} from '../error-report-attachments.js';
 
 function reportAttachments(snapshot) {
   const attachments = snapshot.get('attachments') ?? [];

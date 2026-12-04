@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { getFirebaseAdmin } from '../server/firebase-admin.js';
-import { HttpError } from '../server/http-error.js';
-import { isRateLimited, isSameOrigin, isValidEmail } from '../server/request-guards.js';
-import { sendEmail } from '../server/resend.js';
-import { requireTenantUser } from '../server/tenant-auth.js';
+import { getFirebaseAdmin } from '../firebase-admin.js';
+import { HttpError } from '../http-error.js';
+import { isRateLimited, isSameOrigin, isValidEmail } from '../request-guards.js';
+import { sendEmail } from '../resend.js';
+import { requireTenantUser } from '../tenant-auth.js';
 
 const roles = new Set(['admin', 'agent', 'user']);
 

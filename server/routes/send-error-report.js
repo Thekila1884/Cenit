@@ -1,9 +1,9 @@
-import { sendSupportEmail } from '../server/resend.js';
-import { notifyCompanyRecipients } from '../server/company-notifications.js';
-import { getFirebaseAdmin } from '../server/firebase-admin.js';
-import { HttpError } from '../server/http-error.js';
-import { isRateLimited, isSameOrigin, isValidEmail } from '../server/request-guards.js';
-import { hasAuthorizationHeader, isValidCompanyId, requireTenantUser } from '../server/tenant-auth.js';
+import { sendSupportEmail } from '../resend.js';
+import { notifyCompanyRecipients } from '../company-notifications.js';
+import { getFirebaseAdmin } from '../firebase-admin.js';
+import { HttpError } from '../http-error.js';
+import { isRateLimited, isSameOrigin, isValidEmail } from '../request-guards.js';
+import { hasAuthorizationHeader, isValidCompanyId, requireTenantUser } from '../tenant-auth.js';
 
 export default async function handler(request, response) {
   response.setHeader('Cache-Control', 'no-store');

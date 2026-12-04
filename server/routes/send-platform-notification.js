@@ -1,8 +1,8 @@
-import { notifyCompanyRecipients } from '../server/company-notifications.js';
-import { getFirebaseAdmin } from '../server/firebase-admin.js';
-import { HttpError } from '../server/http-error.js';
-import { isSameOrigin } from '../server/request-guards.js';
-import { requireTenantUser } from '../server/tenant-auth.js';
+import { notifyCompanyRecipients } from '../company-notifications.js';
+import { getFirebaseAdmin } from '../firebase-admin.js';
+import { HttpError } from '../http-error.js';
+import { isSameOrigin } from '../request-guards.js';
+import { requireTenantUser } from '../tenant-auth.js';
 
 const ticketIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const eventIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

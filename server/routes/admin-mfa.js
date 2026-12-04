@@ -1,15 +1,15 @@
-import { getFirebaseAdmin } from '../server/firebase-admin.js';
-import { HttpError } from '../server/http-error.js';
-import { isRateLimited, isSameOrigin } from '../server/request-guards.js';
-import { createAuditLogEntry, newAuditLogRef } from '../server/audit-log.js';
+import { getFirebaseAdmin } from '../firebase-admin.js';
+import { HttpError } from '../http-error.js';
+import { isRateLimited, isSameOrigin } from '../request-guards.js';
+import { createAuditLogEntry, newAuditLogRef } from '../audit-log.js';
 import {
   createTotpUri,
   decryptTotpSecret,
   encryptTotpSecret,
   generateTotpSecret,
   matchingTotpStep,
-} from '../server/admin-mfa.js';
-import { isValidCompanyId } from '../server/tenant-auth.js';
+} from '../admin-mfa.js';
+import { isValidCompanyId } from '../tenant-auth.js';
 
 const failedAttemptLimit = 5;
 const failedAttemptWindowMs = 5 * 60 * 1000;

@@ -125,6 +125,8 @@ firebase deploy --only firestore:rules --project cenit-27ae2
 
 En Vercel, configura las variables de Resend y Firebase Admin indicadas arriba y despliega la aplicación. Configura los dominios autorizados de Authentication antes de habilitar usuarios. Las notificaciones de solicitudes, comentarios, asignaciones, cambios de estado y reportes de error se procesan desde las rutas de Vercel; los correos se envían mediante Resend usando `RESEND_API_KEY` y `RESEND_FROM_EMAIL`. No se necesita configurar secretos de Resend ni desplegar disparadores de notificación en Firebase Functions. Las Cloud Functions callable preexistentes para invitaciones y reportes se mantienen sin cambios.
 
+Firebase Authentication sigue gestionando el inicio de sesión. Los correos relacionados con invitaciones y notificaciones se envían desde el servidor a Resend; `RESEND_API_KEY` nunca se expone al navegador. Todas las URLs `/api/...` se conservan y se reescriben a una única función de Vercel (`api/index.js`), que despacha a handlers reutilizables en `server/routes/` y lógica compartida en `server/`. Así se mantiene el límite de funciones del plan Hobby sin convertir la lógica documental en endpoints duplicados.
+
 `RESEND_FROM_EMAIL` es opcional; si no se configura, se usa `Cenit <soporte@vendedores.site>`, que debe estar verificado en Resend. Cada administrador de empresa elige los eventos, canales, usuarios y correos adicionales en **Configuración → Notificaciones**. Los avisos dentro de Cenit se consultan en **Notificaciones**.
 
 ## Datos
