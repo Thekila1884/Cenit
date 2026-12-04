@@ -11,6 +11,7 @@ import {
   type UserProfile,
 } from '../types';
 import { formatAttachmentSize, TICKET_ATTACHMENT_ACCEPT } from './ticket-attachments';
+import { ticketDisplayNumber } from './ticket-number';
 import { ticketAssigneeIds, ticketAssignedTeamIds, ticketDirectAssigneeIds } from './ticket-flow';
 
 interface TicketDetailOptions {
@@ -71,7 +72,7 @@ export function renderTicketRows(
     ].filter(Boolean);
     return `
     <button class="ticket-row" type="button" data-action="detail" data-id="${escapeHtml(ticket.id)}">
-      <span class="ticket-id">TK-${ticket.id.slice(0, 6).toUpperCase()}</span>
+      <span class="ticket-id">${escapeHtml(ticketDisplayNumber(ticket))}</span>
       <span class="ticket-main"><strong>${escapeHtml(ticket.title)}</strong><small>${escapeHtml(metadata.join(' · '))}</small></span>
       <span class="badge status-${ticket.status}">${STATUS_LABELS[ticket.status]}</span>
       <span class="badge priority-${ticket.priority}">${PRIORITY_LABELS[ticket.priority]}</span>
@@ -139,7 +140,7 @@ export function renderTicketDetailDialog(
       <section class="ticket-detail-main">
         <div class="ticket-detail-heading">
           <div class="ticket-detail-title">
-            <p class="eyebrow">TK-${escapeHtml(ticket.id.slice(0, 6).toUpperCase())} · ${escapeHtml([ticket.category, ticket.categoryType, ticket.issue].filter(Boolean).join(' · '))}</p>
+            <p class="eyebrow">${escapeHtml(ticketDisplayNumber(ticket))} · ${escapeHtml([ticket.category, ticket.categoryType, ticket.issue].filter(Boolean).join(' · '))}</p>
             <span class="ticket-detail-kicker">Solicitud de soporte</span>
             <h2>${escapeHtml(ticket.title)}</h2>
             <p class="ticket-requester-line">Solicitado por <strong>${escapeHtml(ticket.createdByName)}</strong>${requesterEmail ? ` · <a href="mailto:${escapeHtml(requesterEmail)}">${escapeHtml(requesterEmail)}</a>` : ''}</p>

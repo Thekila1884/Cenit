@@ -363,14 +363,27 @@ service cloud.firestore {
           : assignedToIds.size() == 0 && assignedTeamIds.size() == 0);
     }
 
-    function validTicket() {
+    function validTicket(ticketId) {
+      let counterPath = /databases/$(database)/documents/companies/$(request.auth.token.companyId)
+        /ticketCounters/tickets;
       return request.resource.data.keys().hasOnly([
-          'companyId', 'title', 'description', 'category', 'categoryType', 'issue',
+          'companyId', 'companyCode', 'ticketNumber', 'title', 'description', 'category', 'categoryType', 'issue',
           'priority', 'status', 'createdBy', 'createdByName', 'assignedTo', 'assignedToIds',
           'assignedTeamIds', 'createdAt', 'dueDate', 'updatedAt', 'closedAt'
         ])
-        && request.resource.data.keys().hasAll(['assignedToIds', 'assignedTeamIds'])
+        && request.resource.data.keys().hasAll([
+          'assignedToIds', 'assignedTeamIds', 'companyCode', 'ticketNumber'
+        ])
         && request.resource.data.companyId == request.auth.token.companyId
+        && request.resource.data.companyCode is string
+        && request.resource.data.companyCode.matches('^[A-Z0-9]{1,6}$')
+        && request.resource.data.ticketNumber is int
+        && request.resource.data.ticketNumber > 0
+        && request.resource.data.ticketNumber <= 999999999
+        && existsAfter(counterPath)
+        && getAfter(counterPath).data.companyId == request.auth.token.companyId
+        && getAfter(counterPath).data.lastNumber == request.resource.data.ticketNumber
+        && getAfter(counterPath).data.lastTicketId == ticketId
         && request.resource.data.title is string
         && request.resource.data.title.size() > 0
         && request.resource.data.title.size() <= 120
@@ -527,6 +540,43 @@ service cloud.firestore {
     match /companies/{companyId} {
       allow get: if tenantMember(companyId);
       allow list, create, update, delete: if false;
+
+      match /ticketCounters/{counterId} {
+        function validTicketCounter() {
+          let ticketId = request.resource.data.lastTicketId;
+          let ticketPath = /databases/$(database)/documents/tickets/$(ticketId);
+          return counterId == 'tickets'
+            && request.resource.data.keys().hasOnly([
+              'companyId', 'lastNumber', 'lastTicketId', 'updatedAt'
+            ])
+            && request.resource.data.companyId == companyId
+            && request.resource.data.lastNumber is int
+            && request.resource.data.lastNumber > 0
+            && request.resource.data.lastNumber <= 999999999
+            && request.resource.data.lastTicketId is string
+            && request.resource.data.lastTicketId.size() > 0
+            && request.resource.data.lastTicketId.size() <= 128
+            && request.resource.data.updatedAt == request.time
+            && existsAfter(ticketPath)
+            && getAfter(ticketPath).data.companyId == companyId
+            && getAfter(ticketPath).data.ticketNumber == request.resource.data.lastNumber;
+        }
+
+        allow get: if counterId == 'tickets' && tenantMember(companyId);
+        allow list: if false;
+        allow create: if tenantMember(companyId)
+          && validTicketCounter()
+          && request.resource.data.lastNumber == 1;
+        allow update: if tenantMember(companyId)
+          && validTicketCounter()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'lastNumber', 'lastTicketId', 'updatedAt'
+          ])
+          && request.resource.data.companyId == resource.data.companyId
+          && request.resource.data.lastNumber == resource.data.lastNumber + 1
+          && request.resource.data.lastTicketId != resource.data.lastTicketId;
+        allow delete: if false;
+      }
     }
 
     match /companies/{companyId}/inventoryAssets/{assetId} {
@@ -692,7 +742,7 @@ service cloud.firestore {
     match /tickets/{ticketId} {
       allow read: if tenantStaff(resource.data.companyId)
         || (tenantMember(resource.data.companyId) && resource.data.createdBy == request.auth.uid);
-      allow create: if tenantMember(request.resource.data.companyId) && validTicket();
+      allow create: if tenantMember(request.resource.data.companyId) && validTicket(ticketId);
       allow update: if tenantStaff(resource.data.companyId)
         && request.resource.data.companyId == resource.data.companyId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([

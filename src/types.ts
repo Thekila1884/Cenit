@@ -63,6 +63,8 @@ export interface UserNotification {
 export interface Ticket {
   id: string;
   companyId: string;
+  companyCode?: string;
+  ticketNumber?: number;
   title: string;
   description: string;
   category: string;

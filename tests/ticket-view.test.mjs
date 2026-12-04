@@ -4,11 +4,13 @@ import { createServer } from 'vite';
 
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 const [
-  { renderTicketAssetSearchResults, renderTicketDetailDialog },
+  { renderTicketAssetSearchResults, renderTicketDetailDialog, renderTicketRows },
   { renderInventoryDetailDialog },
+  { companyTicketCode, ticketDisplayNumber },
 ] = await Promise.all([
   vite.ssrLoadModule('/src/modules/ticket-view.ts'),
   vite.ssrLoadModule('/src/modules/inventory-view.ts'),
+  vite.ssrLoadModule('/src/modules/ticket-number.ts'),
 ]);
 
 after(async () => {
@@ -114,10 +116,17 @@ test('equipment expediente lists linked tickets with an action to open each one'
     createdAt: null,
     updatedAt: null,
   };
-  const markup = renderInventoryDetailDialog(asset, [], false, false, [ticket]);
+  const markup = renderInventoryDetailDialog(
+    asset,
+    [],
+    false,
+    false,
+    [{ ...ticket, companyCode: 'VSA', ticketNumber: 1 }],
+  );
 
   assert.match(markup, /Tickets vinculados/);
   assert.match(markup, /data-action="detail" data-id="ticket123456"/);
+  assert.match(markup, /VSA-000001/);
   assert.match(markup, /Test request/);
 });
 
@@ -135,4 +144,13 @@ test('equipment search matches serial numbers and returns selectable results', (
 
   assert.match(markup, /select-ticket-asset/);
   assert.match(markup, /IT-A1B2C3D4/);
+});
+
+test('ticket codes use company initials and a six-digit tenant-local sequence', () => {
+  const ticketWithNumber = { ...ticket, companyCode: companyTicketCode('Vendors, S.A.'), ticketNumber: 1 };
+  assert.equal(companyTicketCode('Compañía de Tecnología'), 'CDT');
+  assert.equal(ticketDisplayNumber(ticketWithNumber), 'VSA-000001');
+  assert.equal(ticketDisplayNumber(ticket), 'TK-TICKET');
+  assert.match(renderTicketRows([ticketWithNumber], () => false), /VSA-000001/);
+  assert.match(renderTicketDetailDialog(ticketWithNumber, [], options, true), /VSA-000001/);
 });

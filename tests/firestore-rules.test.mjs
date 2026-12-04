@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 const projectId = 'demo-cenit-rules';
 let testEnvironment;
@@ -457,6 +457,7 @@ test('allows staff to link tickets only to equipment in their company', async ()
       }),
     ]);
   });
+
   const agent = testEnvironment.authenticatedContext('agent-1234', {
     active: true,
     role: 'agent',
@@ -504,6 +505,75 @@ test('allows staff to link tickets only to equipment in their company', async ()
     linkedAssetId: null,
     updatedAt: serverTimestamp(),
   }));
+});
+
+test('keeps ticket counters isolated per company and strictly sequential', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'users/agent-5678'), {
+        uid: 'agent-5678',
+        name: 'Other Agent',
+        active: true,
+        role: 'agent',
+        companyId: '5678',
+      }),
+      setDoc(doc(db, 'companySettings/1234'), {
+        ticketCategories: { 'Soporte TI': { General: ['Otro'] } },
+        ticketTeams: {},
+        ticketRouting: {},
+        supportUserIds: [],
+      }),
+    ]);
+  });
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const otherCompanyAgent = testEnvironment.authenticatedContext('agent-5678', {
+    active: true,
+    role: 'agent',
+    companyId: '5678',
+  }).firestore();
+
+  const createTicket = (ticketId, ticketNumber) => runTransaction(agent, async (transaction) => {
+    const counterRef = doc(agent, 'companies/1234/ticketCounters/tickets');
+    const counter = await transaction.get(counterRef);
+    transaction.set(counterRef, {
+      companyId: '1234',
+      lastNumber: ticketNumber,
+      lastTicketId: ticketId,
+      updatedAt: serverTimestamp(),
+    });
+    transaction.set(doc(agent, `tickets/${ticketId}`), {
+      companyId: '1234',
+      companyCode: 'VSA',
+      ticketNumber,
+      title: 'Test request',
+      description: '',
+      category: 'Soporte TI',
+      categoryType: 'General',
+      issue: 'Otro',
+      priority: 'media',
+      status: 'abierto',
+      createdBy: 'agent-1234',
+      createdByName: 'Agent Example',
+      assignedTo: null,
+      assignedToIds: [],
+      assignedTeamIds: [],
+      createdAt: serverTimestamp(),
+      dueDate: '2026-12-03',
+      updatedAt: serverTimestamp(),
+      closedAt: null,
+    });
+    assert.ok(counter.exists() || ticketNumber === 1);
+  });
+
+  await assertSucceeds(createTicket('ticket-one', 1));
+  await assertSucceeds(createTicket('ticket-two', 2));
+  await assertFails(createTicket('ticket-four', 4));
+  await assertFails(getDoc(doc(otherCompanyAgent, 'companies/1234/ticketCounters/tickets')));
 });
 
 test('allows image and video attachments in a ticket conversation', async () => {

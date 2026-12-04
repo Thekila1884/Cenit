@@ -18,6 +18,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -67,6 +68,7 @@ import {
   renderTicketDetailDialog,
   renderTicketRows,
 } from './modules/ticket-view';
+import { companyTicketCode } from './modules/ticket-number';
 import {
   INVENTORY_STATUS_LABELS,
   renderInventoryAssetForm,
@@ -2032,6 +2034,9 @@ async function handleNotificationSettingsSave(form: HTMLFormElement) {
 
 async function handleTicketCreate(form: HTMLFormElement) {
   if (!currentUser || !profile || ticketSettingsError) return;
+  const ticketCompanyId = profile.companyId;
+  const ticketCreatorId = currentUser.uid;
+  const ticketCreatorName = profile.name;
   const data = new FormData(form);
   const title = String(data.get('title') ?? '').trim();
   if (!title) return;
@@ -2064,24 +2069,45 @@ async function handleTicketCreate(form: HTMLFormElement) {
   try {
     const ticketRef = doc(collection(db, 'tickets'));
     ticketId = ticketRef.id;
-    await setDoc(ticketRef, {
-      companyId: profile.companyId,
-      title,
-      description: String(data.get('description') ?? '').trim(),
-      category,
-      categoryType,
-      issue,
-      priority: String(data.get('priority') ?? 'media') as Priority,
-      status: 'abierto',
-      createdBy: currentUser.uid,
-      createdByName: profile.name,
-      assignedTo: assignedToIds[0] ?? null,
-      assignedToIds,
-      assignedTeamIds,
-      createdAt: serverTimestamp(),
-      dueDate: String(data.get('dueDate') ?? today()),
-      updatedAt: serverTimestamp(),
-      closedAt: null,
+    const companyCode = companyTicketCode(companyName);
+    await runTransaction(db, async (transaction) => {
+      const counterRef = doc(db, 'companies', ticketCompanyId, 'ticketCounters', 'tickets');
+      const counter = await transaction.get(counterRef);
+      const lastNumber = counter.exists() ? counter.get('lastNumber') : 0;
+      if (typeof lastNumber !== 'number' || !Number.isSafeInteger(lastNumber) || lastNumber < 0) {
+        throw new Error('El contador de tiquetes de esta empresa no es válido.');
+      }
+      const ticketNumber = lastNumber + 1;
+      if (!Number.isSafeInteger(ticketNumber) || ticketNumber > 999999999) {
+        throw new Error('Se alcanzó el límite de numeración de tiquetes de esta empresa.');
+      }
+      transaction.set(counterRef, {
+        companyId: ticketCompanyId,
+        lastNumber: ticketNumber,
+        lastTicketId: ticketRef.id,
+        updatedAt: serverTimestamp(),
+      });
+      transaction.set(ticketRef, {
+        companyId: ticketCompanyId,
+        companyCode,
+        ticketNumber,
+        title,
+        description: String(data.get('description') ?? '').trim(),
+        category,
+        categoryType,
+        issue,
+        priority: String(data.get('priority') ?? 'media') as Priority,
+        status: 'abierto',
+        createdBy: ticketCreatorId,
+        createdByName: ticketCreatorName,
+        assignedTo: assignedToIds[0] ?? null,
+        assignedToIds,
+        assignedTeamIds,
+        createdAt: serverTimestamp(),
+        dueDate: String(data.get('dueDate') ?? today()),
+        updatedAt: serverTimestamp(),
+        closedAt: null,
+      });
     });
     ticketCreated = true;
     if (files.length) {

@@ -1,5 +1,6 @@
 import { escapeHtml } from './escape-html';
 import { formatAttachmentSize } from './ticket-attachments';
+import { ticketDisplayNumber } from './ticket-number';
 import {
   INVENTORY_HISTORY_IMAGE_ACCEPT,
   INVENTORY_HISTORY_REPORT_ACCEPT,
@@ -465,7 +466,7 @@ export function renderInventoryDetailDialog(
             <div class="inventory-linked-tickets-heading"><h3>Tickets vinculados</h3><span>${linkedTickets.length}</span></div>
             ${linkedTickets.length ? `<div class="inventory-linked-tickets-list">${linkedTickets.map((ticket) => `
               <button class="inventory-linked-ticket" type="button" data-action="detail" data-id="${escapeHtml(ticket.id)}">
-                <span class="inventory-linked-ticket-meta"><strong>TK-${escapeHtml(ticket.id.slice(0, 6).toUpperCase())}</strong><span class="badge status-${ticket.status}">${STATUS_LABELS[ticket.status]}</span><span class="badge priority-${ticket.priority}">${PRIORITY_LABELS[ticket.priority]}</span></span>
+                <span class="inventory-linked-ticket-meta"><strong>${escapeHtml(ticketDisplayNumber(ticket))}</strong><span class="badge status-${ticket.status}">${STATUS_LABELS[ticket.status]}</span><span class="badge priority-${ticket.priority}">${PRIORITY_LABELS[ticket.priority]}</span></span>
                 <strong class="inventory-linked-ticket-title">${escapeHtml(ticket.title)}</strong>
                 <small>${escapeHtml(ticket.createdByName)} · ${ticket.createdAt?.toDate().toLocaleDateString('es') ?? 'Fecha no disponible'}</small>
               </button>`).join('')}</div>` : '<p class="muted">Los tickets asociados a este equipo aparecerán aquí.</p>'}
