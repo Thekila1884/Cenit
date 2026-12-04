@@ -1,4 +1,4 @@
-export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'settings' | 'inventory' | 'contracts' | 'notifications';
+export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'company-panel' | 'settings' | 'inventory' | 'contracts' | 'notifications';
 export type AppRoute = AuthenticatedRoute | 'home' | 'login';
 
 const routePaths: Record<AppRoute, string> = {
@@ -10,6 +10,7 @@ const routePaths: Record<AppRoute, string> = {
   reports: '/admin/reports',
   'error-reports': '/admin/error-reports',
   companies: '/platform/companies',
+  'company-panel': '/platform/company-panel',
   settings: '/admin/settings',
   inventory: '/inventory',
   contracts: '/inventory/contracts',
@@ -32,6 +33,11 @@ export function inventoryAssetIdFromHash(hash: string) {
 }
 
 export function inventoryCompanyIdFromHash(hash: string) {
+  const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
+  return new URLSearchParams(query).get('company') ?? '';
+}
+
+export function companyIdFromHash(hash: string) {
   const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
   return new URLSearchParams(query).get('company') ?? '';
 }

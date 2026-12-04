@@ -39,6 +39,7 @@ import {
 import { escapeHtml } from './modules/escape-html';
 import { renderHomeView } from './modules/home-view';
 import { renderCompanies } from './modules/companies-view';
+import { renderCompanyPanelPreview, type CompanyPanelSnapshot } from './modules/company-panel-view';
 import { renderNotifications } from './modules/notifications-view';
 import { getConsoleErrorSnapshot, installConsoleErrorCapture } from './modules/console-error-capture';
 import {
@@ -58,6 +59,7 @@ import {
 import {
   inventoryAssetIdFromHash,
   inventoryCompanyIdFromHash,
+  companyIdFromHash,
   routeFromHash,
   routeHref,
   type AuthenticatedRoute,
@@ -202,6 +204,11 @@ let errorReportsCompanyFilter = '';
 let pendingErrorReportId = '';
 let companies: CompanySummary[] = [];
 let companiesLoadError = '';
+let companyPanel: CompanyPanelSnapshot | null = null;
+let companyPanelLoading = false;
+let companyPanelLoadError = '';
+let companyPanelCompanyId = '';
+let companyPanelRequestId = 0;
 let companyNotificationSettings: CompanyNotificationSettings = defaultCompanyNotificationSettings();
 let userNotifications: UserNotification[] = [];
 let notificationsLoadError = '';
@@ -987,6 +994,86 @@ async function loadCompanies() {
   companiesLoadError = '';
 }
 
+async function loadCompanyPanel(companyId: string) {
+  const requestId = ++companyPanelRequestId;
+  const signedInUser = currentUser;
+  companyPanelCompanyId = companyId;
+  companyPanel = null;
+  companyPanelLoading = true;
+  companyPanelLoadError = '';
+  try {
+    if (!isPlatformAdmin() || !signedInUser) throw new Error('No tienes permiso para consultar este panel.');
+    if (!/^(\d{4}|\d{10})$/.test(companyId)) throw new Error('Selecciona una empresa válida.');
+    const result = await postVercelApi(
+      '/api/platform-companies',
+      { action: 'panel', companyId },
+      await signedInUser.getIdToken(),
+    );
+    if (requestId !== companyPanelRequestId
+      || activeView !== 'company-panel'
+      || companyPanelCompanyId !== companyId) return;
+    if (!isRecord(result.panel)
+      || result.panel.companyId !== companyId
+      || typeof result.panel.companyName !== 'string'
+      || (result.panel.status !== 'active' && result.panel.status !== 'paused' && result.panel.status !== 'deleted')
+      || !isRecord(result.panel.metrics)
+      || !Array.isArray(result.panel.recentTickets)) {
+      throw new Error('La respuesta del panel de empresa no es válida.');
+    }
+
+    const metrics = result.panel.metrics;
+    const numericMetrics = ['tickets', 'openTickets', 'activeUsers', 'assets', 'assignedAssets', 'contracts'];
+    if (numericMetrics.some((key) => typeof metrics[key] !== 'number' || !Number.isFinite(metrics[key]))) {
+      throw new Error('El panel de empresa contiene métricas no válidas.');
+    }
+    const recentTickets = result.panel.recentTickets.map((entry) => {
+      if (!isRecord(entry)
+        || typeof entry.id !== 'string'
+        || typeof entry.title !== 'string'
+        || typeof entry.status !== 'string'
+        || typeof entry.priority !== 'string'
+        || typeof entry.createdByName !== 'string'
+        || (entry.ticketNumber !== null && typeof entry.ticketNumber !== 'number')
+        || (entry.createdAt !== null && typeof entry.createdAt !== 'number')) {
+        throw new Error('La lista de tickets del panel contiene datos no válidos.');
+      }
+      return {
+        id: entry.id,
+        title: entry.title,
+        status: entry.status,
+        priority: entry.priority,
+        createdByName: entry.createdByName,
+        ticketNumber: entry.ticketNumber,
+        createdAt: entry.createdAt,
+      };
+    });
+    companyPanel = {
+      companyId,
+      companyName: result.panel.companyName,
+      status: result.panel.status,
+      metrics: {
+        tickets: metrics.tickets as number,
+        openTickets: metrics.openTickets as number,
+        activeUsers: metrics.activeUsers as number,
+        assets: metrics.assets as number,
+        assignedAssets: metrics.assignedAssets as number,
+        contracts: metrics.contracts as number,
+      },
+      recentTickets,
+    };
+  } catch (error) {
+    if (requestId === companyPanelRequestId
+      && activeView === 'company-panel'
+      && companyPanelCompanyId === companyId) {
+      companyPanelLoadError = errorText(error);
+    }
+  } finally {
+    if (requestId === companyPanelRequestId && companyPanelCompanyId === companyId) {
+      companyPanelLoading = false;
+    }
+  }
+}
+
 function renderLogin(message = '', infoMessage = '', email = '', enteredCompanyId = '') {
   const routeCompanyId = inventoryCompanyIdFromHash(window.location.hash);
   const companyId = enteredCompanyId || routeCompanyId;
@@ -1047,6 +1134,7 @@ function renderApp() {
   if (activeView === 'error-reports' && !isAdmin()) activeView = 'mine';
   if (activeView === 'reports' && !isAdmin()) activeView = 'mine';
   if (activeView === 'companies' && !isPlatformAdmin()) activeView = 'mine';
+  if (activeView === 'company-panel' && !isPlatformAdmin()) activeView = 'mine';
   if (activeView === 'tickets' && !isStaff()) activeView = 'mine';
   if (activeView === 'settings' && !isAdmin()) activeView = 'mine';
   if (activeView === 'contracts' && !isStaff()) activeView = 'mine';
@@ -1058,6 +1146,8 @@ function renderApp() {
     ? 'Información'
     : activeView === 'companies'
       ? 'Gestión de empresas'
+    : activeView === 'company-panel'
+      ? 'Panel de cliente'
     : activeView === 'settings'
     ? 'Configuración'
     : activeView === 'notifications'
@@ -1080,6 +1170,8 @@ function renderApp() {
         : 'Revisa los errores reportados por el equipo.'
     : activeView === 'companies'
       ? 'Crea empresas y administra su suscripción y acceso.'
+    : activeView === 'company-panel'
+      ? `Vista de inspección de ${companyPanel?.companyName ?? companyPanelCompanyId}.`
     : activeView === 'settings'
       ? 'Administra categorías, equipos y asignación automática de tickets en tu empresa.'
     : activeView === 'notifications'
@@ -1100,6 +1192,16 @@ function renderApp() {
         <div class="brand"><span class="brand-mark">C</span><span>Cenit</span></div>
         <p class="side-label">ESPACIO DE TRABAJO</p>
         <nav class="navigation" aria-label="Navegación principal">
+          ${activeView === 'company-panel' ? `
+            <div class="company-preview-sidebar">
+              <p class="side-label">VISTA DE CLIENTE</p>
+              <strong>${escapeHtml(companyPanel?.companyName ?? companyPanelCompanyId)}</strong>
+              <small>${escapeHtml(companyPanelCompanyId)}</small>
+              <span>Solo lectura</span>
+            </div>
+            <a class="nav-item selected" href="${routeHref('company-panel')}?company=${encodeURIComponent(companyPanelCompanyId)}"><span>⌂</span>Panel del cliente</a>
+            <a class="nav-item" href="${routeHref('companies')}"><span>↩</span>Panel global</a>
+          ` : `
           <a class="nav-item ${activeView === 'mine' ? 'selected' : ''}" href="${routeHref('mine')}"><span>▤</span>Mis tickets<span class="nav-count">${myOpenCount}</span></a>
           ${isStaff() ? `<a class="nav-item ${activeView === 'tickets' ? 'selected' : ''}" href="${routeHref('tickets')}"><span>▣</span>Todos los tickets${openCount ? `<span class="nav-count">${openCount}</span>` : ''}</a>` : ''}
           ${isAdmin() ? `<a class="nav-item ${['reports', 'error-reports'].includes(activeView) ? 'selected' : ''}" href="${routeHref('reports')}"><span>▤</span>Información</a>` : ''}
@@ -1114,6 +1216,7 @@ function renderApp() {
           <a class="nav-item ${activeView === 'notifications' ? 'selected' : ''}" href="${routeHref('notifications')}"><span>♢</span>Notificaciones<span class="nav-count" data-notification-count ${userNotifications.some((notification) => !notification.read) ? '' : 'hidden'}>${userNotifications.filter((notification) => !notification.read).length || ''}</span></a>
           <a class="nav-item ${activeView === 'inventory' ? 'selected' : ''}" href="${routeHref('inventory')}"><span>▤</span>Inventario</a>
           ${isStaff() ? `<a class="nav-item ${activeView === 'contracts' ? 'selected' : ''}" href="${routeHref('contracts')}"><span>▧</span>Contratos de equipos</a>` : ''}
+          `}
         </nav>
         <div class="sidebar-bottom">
           <div class="user-summary"><span class="avatar">${escapeHtml(profile.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase())}</span><span class="user-meta"><strong>${escapeHtml(profile.name)}</strong><small>${roleName(profile.role)}</small></span></div>
@@ -1121,9 +1224,11 @@ function renderApp() {
         </div>
       </aside>
       <main class="workspace">
-        <header class="topbar"><span class="breadcrumbs">Cenit <span>/</span> ${pageTitle}</span><div class="topbar-actions"><button class="button secondary" type="button" data-action="report-error">Reportar error</button><span class="online"><i></i> Conectado</span></div></header>
+        <header class="topbar"><span class="breadcrumbs">Cenit <span>/</span> ${pageTitle}</span><div class="topbar-actions">${activeView === 'company-panel' ? '' : '<button class="button secondary" type="button" data-action="report-error">Reportar error</button>'}<span class="online"><i></i> Conectado</span></div></header>
         <section class="page-content">
-          ${activeView === 'reports' || activeView === 'error-reports' ? `
+          ${activeView === 'company-panel'
+            ? renderCompanyPanelPreview(companyPanel, companyPanelCompanyId, companyPanelLoading, companyPanelLoadError)
+            : activeView === 'reports' || activeView === 'error-reports' ? `
             <div class="page-heading">
               <div><p class="eyebrow">INFORMACIÓN</p><h1>Información</h1><p class="muted">${pageDescription}</p></div>
             </div>
@@ -1204,7 +1309,7 @@ async function renderCurrentRoute() {
     : requestedRoute;
   if (((nextRoute === 'users' || nextRoute === 'reports' || nextRoute === 'error-reports' || nextRoute === 'settings') && !isAdmin())
     || ((nextRoute === 'tickets' || nextRoute === 'contracts') && !isStaff())
-    || (nextRoute === 'companies' && !isPlatformAdmin())) {
+    || ((nextRoute === 'companies' || nextRoute === 'company-panel') && !isPlatformAdmin())) {
     nextRoute = 'mine';
   }
   activeView = nextRoute;
@@ -1234,6 +1339,9 @@ async function renderCurrentRoute() {
     } catch (error) {
       companiesLoadError = errorText(error);
     }
+  }
+  if (activeView === 'company-panel') {
+    await loadCompanyPanel(companyIdFromHash(window.location.hash));
   }
   renderApp();
   if (activeView === 'error-reports' && pendingErrorReportId) {
@@ -4078,7 +4186,12 @@ root.addEventListener('click', async (event) => {
   if (!button) return;
   const action = button.dataset.action;
 
-  if (action === 'new-equipment-contract') {
+  if (action === 'view-company-panel') {
+    if (!isPlatformAdmin()) return showToast('Solo la administración de plataforma puede consultar paneles de empresas.');
+    const companyId = button.dataset.id;
+    if (!companyId) return showToast('No se pudo identificar la empresa.');
+    window.location.hash = `${routeHref('company-panel')}?company=${encodeURIComponent(companyId)}`;
+  } else if (action === 'new-equipment-contract') {
     if (!isStaff()) return showToast('Solo el personal de soporte puede preparar contratos.');
     equipmentContractDraft = null;
     equipmentContractFormValues = null;

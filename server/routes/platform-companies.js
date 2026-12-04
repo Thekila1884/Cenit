@@ -16,6 +16,10 @@ function responseStatus(company) {
   return company.active === true ? 'active' : 'paused';
 }
 
+function timestampMillis(value) {
+  return typeof value?.toMillis === 'function' ? value.toMillis() : null;
+}
+
 async function createCompany(data, services) {
   const name = typeof data.name === 'string' ? data.name.trim() : '';
   const adminName = typeof data.adminName === 'string' ? data.adminName.trim() : '';
@@ -232,6 +236,66 @@ export default async function handler(request, response) {
         };
       }).sort((a, b) => a.name.localeCompare(b.name, 'es'));
       return response.status(200).json({ companies });
+    }
+
+    if (data.action === 'panel') {
+      const companyId = typeof data.companyId === 'string' ? data.companyId.trim() : '';
+      if (!isValidCompanyId(companyId)) throw new HttpError(400, 'Selecciona una empresa válida.');
+
+      const companySnapshot = await services.db.doc(`companies/${companyId}`).get();
+      if (!companySnapshot.exists) throw new HttpError(404, 'No se encontró la empresa.');
+      const tickets = services.db.collection('tickets');
+      const companyTickets = tickets.where('companyId', '==', companyId);
+      const users = services.db.collection('users').where('companyId', '==', companyId);
+      const assets = services.db.collection(`companies/${companyId}/inventoryAssets`);
+      const contracts = services.db.collection(`companies/${companyId}/equipmentContracts`);
+      const [
+        ticketCount,
+        openTicketCount,
+        activeUserCount,
+        assetCount,
+        assignedAssetCount,
+        contractCount,
+        recentTickets,
+      ] = await Promise.all([
+        companyTickets.count().get(),
+        companyTickets.where('status', 'in', ['abierto', 'progreso', 'revision']).count().get(),
+        users.where('active', '==', true).count().get(),
+        assets.count().get(),
+        assets.where('status', '==', 'assigned').count().get(),
+        contracts.count().get(),
+        companyTickets.orderBy('createdAt', 'desc').limit(8).get(),
+      ]);
+      const company = companySnapshot.data();
+      const validStatuses = new Set(['abierto', 'progreso', 'revision', 'resuelto', 'anulado']);
+      const validPriorities = new Set(['baja', 'media', 'alta', 'critica']);
+      return response.status(200).json({
+        panel: {
+          companyId,
+          companyName: typeof company.name === 'string' ? company.name : companyId,
+          status: responseStatus(company),
+          metrics: {
+            tickets: ticketCount.data().count,
+            openTickets: openTicketCount.data().count,
+            activeUsers: activeUserCount.data().count,
+            assets: assetCount.data().count,
+            assignedAssets: assignedAssetCount.data().count,
+            contracts: contractCount.data().count,
+          },
+          recentTickets: recentTickets.docs.map((item) => {
+            const ticket = item.data();
+            return {
+              id: item.id,
+              ticketNumber: typeof ticket.ticketNumber === 'number' ? ticket.ticketNumber : null,
+              title: typeof ticket.title === 'string' ? ticket.title : 'Solicitud sin asunto',
+              status: validStatuses.has(ticket.status) ? ticket.status : 'abierto',
+              priority: validPriorities.has(ticket.priority) ? ticket.priority : 'media',
+              createdByName: typeof ticket.createdByName === 'string' ? ticket.createdByName : 'Usuario',
+              createdAt: timestampMillis(ticket.createdAt),
+            };
+          }),
+        },
+      });
     }
 
     if (data.action === 'create') {
