@@ -328,10 +328,7 @@ service cloud.firestore {
           'status', 'assignedToUid', 'assignedToName',
           'latestEquipmentContractId', 'updatedAt'
         ])
-        && changed.hasAll([
-          'status', 'assignedToUid', 'assignedToName',
-          'latestEquipmentContractId', 'updatedAt'
-        ])
+        && changed.hasAll(['latestEquipmentContractId', 'updatedAt'])
         && !resource.data.keys().hasAny(['archivedAt'])
         && request.resource.data.status == 'assigned'
         && request.resource.data.latestEquipmentContractId is string

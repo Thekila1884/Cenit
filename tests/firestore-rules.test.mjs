@@ -79,7 +79,11 @@ async function seedEquipmentContractAsset() {
   });
 }
 
-function equipmentContractBatch(db, includeHistory = true) {
+function equipmentContractBatch(db, {
+  includeHistory = true,
+  previousRecipientUid = null,
+  previousRecipientName = null,
+} = {}) {
   const assetRef = doc(db, 'companies/1234/inventoryAssets/contract-asset');
   const contractRef = doc(db, 'companies/1234/equipmentContracts/contract-123');
   const historyRef = doc(db, 'companies/1234/inventoryAssets/contract-asset/history/delivery-123');
@@ -107,8 +111,8 @@ function equipmentContractBatch(db, includeHistory = true) {
     recipientName: 'Recipient Example',
     recipientEmail: 'recipient@example.com',
     recipientDepartment: 'Operations',
-    previousRecipientUid: null,
-    previousRecipientName: null,
+    previousRecipientUid,
+    previousRecipientName,
     deliveredByUid: 'agent-1234',
     deliveredByName: 'Agent Example',
     condition: 'good',
@@ -158,6 +162,56 @@ test('allows an atomic equipment contract, assignment and delivery history for t
   await assertFails(getDoc(doc(otherTenantAgent, 'companies/1234/equipmentContracts/contract-123')));
 });
 
+test('allows a new contract when reassigning an already assigned asset', async () => {
+  await seedEquipmentContractAsset();
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'companies/1234/inventoryAssets/contract-asset'), {
+      status: 'assigned',
+      assignedToUid: 'agent-1234',
+      assignedToName: 'Agent Example',
+    });
+  });
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const { batch, assetRef } = equipmentContractBatch(agent, {
+    previousRecipientUid: 'agent-1234',
+    previousRecipientName: 'Agent Example',
+  });
+
+  await assertSucceeds(batch.commit());
+  const updatedAsset = await getDoc(assetRef);
+  assert.equal(updatedAsset.data().status, 'assigned');
+  assert.equal(updatedAsset.data().assignedToUid, 'recipient-1234');
+});
+
+test('allows a new contract when the assigned recipient remains the same', async () => {
+  await seedEquipmentContractAsset();
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'companies/1234/inventoryAssets/contract-asset'), {
+      status: 'assigned',
+      assignedToUid: 'recipient-1234',
+      assignedToName: 'Recipient Example',
+    });
+  });
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const { batch, assetRef } = equipmentContractBatch(agent, {
+    previousRecipientUid: 'recipient-1234',
+    previousRecipientName: 'Recipient Example',
+  });
+
+  await assertSucceeds(batch.commit());
+  const updatedAsset = await getDoc(assetRef);
+  assert.equal(updatedAsset.data().status, 'assigned');
+  assert.equal(updatedAsset.data().assignedToUid, 'recipient-1234');
+});
+
 test('rejects contracts that are not atomically linked to their asset history', async () => {
   await seedEquipmentContractAsset();
   const agent = testEnvironment.authenticatedContext('agent-1234', {
@@ -165,7 +219,7 @@ test('rejects contracts that are not atomically linked to their asset history', 
     role: 'agent',
     companyId: '1234',
   }).firestore();
-  const { batch } = equipmentContractBatch(agent, false);
+  const { batch } = equipmentContractBatch(agent, { includeHistory: false });
 
   await assertFails(batch.commit());
   await assertFails(setDoc(doc(agent, 'companies/1234/inventoryAssets/contract-asset/history/fake-delivery'), {
