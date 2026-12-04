@@ -17,7 +17,7 @@ export interface EquipmentContractFormValues {
   assetId: string;
   recipientUid: string;
   condition: EquipmentCondition;
-  accessories: string;
+  accessories: string[];
   observations: string;
   clauses: string;
 }
@@ -35,6 +35,17 @@ function formatContractDate(value: EquipmentContract['deliveredAt']) {
 
 function formatPreviewDate(value: Date) {
   return value.toLocaleString('es', { dateStyle: 'long', timeStyle: 'short' });
+}
+
+function accessoryItems(value: string) {
+  return value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+}
+
+export function renderEquipmentContractAccessoryField(index: number, value = '', removable = true) {
+  return `<div class="equipment-accessory-row" data-equipment-accessory-row>
+    <input name="accessories" maxlength="100" value="${escapeHtml(value)}" placeholder="Ej. Cargador" aria-label="Artículo accesorio ${index + 1}">
+    <button class="button secondary compact-button" type="button" data-action="remove-contract-accessory" aria-label="Quitar artículo accesorio ${index + 1}" ${removable ? '' : 'hidden'}>−</button>
+  </div>`;
 }
 
 export function renderEquipmentContractsPage(
@@ -79,7 +90,8 @@ export function renderEquipmentContractForm(
   const selectedAsset = values?.assetId ?? draft?.assetId ?? deliverableAssets[0]?.id ?? '';
   const selectedRecipient = values?.recipientUid ?? draft?.recipientUid ?? '';
   const selectedCondition = values?.condition ?? draft?.condition ?? 'good';
-  const accessories = values?.accessories ?? draft?.accessories ?? '';
+  const accessories = values?.accessories ?? accessoryItems(draft?.accessories ?? '');
+  const accessoryFields = accessories.length ? accessories : [''];
   const observations = values?.observations ?? draft?.observations ?? '';
   const clauses = values?.clauses ?? draft?.clauses ?? DEFAULT_EQUIPMENT_CONTRACT_CLAUSES;
   return `
@@ -92,8 +104,12 @@ export function renderEquipmentContractForm(
         <label>Equipo<div class="equipment-asset-picker"><select name="assetId" required>${deliverableAssets.map((asset) => `<option value="${escapeHtml(asset.id)}" ${selectedAsset === asset.id ? 'selected' : ''}>${escapeHtml(asset.assetTag)} · ${escapeHtml(asset.name)}${asset.assignedToName ? ` · ${escapeHtml(asset.assignedToName)}` : ''}</option>`).join('')}</select><button class="button secondary" type="button" data-action="scan-equipment-contract">▣ Escanear QR</button></div></label>
         <label>Persona receptora<select name="recipientUid" required><option value="">Selecciona una persona</option>${activeUsers.map((user) => `<option value="${escapeHtml(user.uid)}" ${selectedRecipient === user.uid ? 'selected' : ''}>${escapeHtml(user.name)} · ${escapeHtml(user.department || user.role)}</option>`).join('')}</select></label>
         <label>Condición al entregar<select name="condition">${Object.entries(CONDITION_LABELS).map(([key, label]) => `<option value="${key}" ${selectedCondition === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-        <label>Accesorios incluidos<input name="accessories" maxlength="500" value="${escapeHtml(accessories)}" placeholder="Ej. cargador, estuche, mouse"></label>
       </div>
+      <section class="equipment-accessories-section">
+        <div class="equipment-accessories-heading"><div><strong>Accesorios incluidos</strong><small>Agrega cada artículo por separado.</small></div><button class="button secondary compact-button" type="button" data-action="add-contract-accessory">＋ Añadir artículo</button></div>
+        <div class="equipment-accessories-list" data-equipment-accessories>${accessoryFields.map((value, index) =>
+    renderEquipmentContractAccessoryField(index, value, accessoryFields.length > 1)).join('')}</div>
+      </section>
       <label>Observaciones<textarea name="observations" rows="3" maxlength="1000" placeholder="Estado visible, daños previos u otras notas">${escapeHtml(observations)}</textarea></label>
       <label>Cláusulas de entrega<textarea name="clauses" rows="7" maxlength="4000" required>${escapeHtml(clauses)}</textarea></label>
       <div class="dialog-actions"><button class="button secondary" type="button" data-action="close-modal">Cancelar</button><button class="button primary" type="submit" ${!deliverableAssets.length || !activeUsers.length ? 'disabled' : ''}>Vista previa y firmas</button></div>
@@ -124,6 +140,7 @@ export function renderEquipmentContractPreview(
     ['Categoría', contract.categoryName || '—'],
   ];
   const specifications = Object.entries(contract.specifications).filter(([, value]) => value.trim());
+  const accessories = accessoryItems(contract.accessories);
   const preparedDate = 'deliveredAt' in contract
     ? formatContractDate(contract.deliveredAt)
     : formatPreviewDate(contract.preparedAt);
@@ -161,7 +178,9 @@ export function renderEquipmentContractPreview(
             <div><small>Condición</small><strong>${CONDITION_LABELS[contract.condition]}</strong></div>
             <div><small>Fecha de entrega</small><strong>${escapeHtml(preparedDate)}</strong></div>
             ${contract.previousRecipientName ? `<div><small>Responsable anterior</small><strong>${escapeHtml(contract.previousRecipientName)}</strong></div>` : ''}
-            <div class="equipment-contract-data-wide"><small>Accesorios incluidos</small><strong>${escapeHtml(contract.accessories || 'No se registraron accesorios')}</strong></div>
+            <div class="equipment-contract-data-wide"><small>Accesorios incluidos</small>${accessories.length
+    ? `<ul class="equipment-contract-accessory-list">${accessories.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
+    : '<strong>No se registraron accesorios</strong>'}</div>
             <div class="equipment-contract-data-wide"><small>Observaciones</small><strong>${escapeHtml(contract.observations || 'Sin observaciones')}</strong></div>
           </div>
         </section>

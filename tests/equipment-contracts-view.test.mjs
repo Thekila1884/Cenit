@@ -60,7 +60,7 @@ const draft = {
   deliveredByUid: 'agent',
   deliveredByName: 'Agente de soporte',
   condition: 'good',
-  accessories: 'Cargador',
+  accessories: 'Cargador\nEstuche',
   observations: 'Sin daños visibles',
   clauses: DEFAULT_EQUIPMENT_CONTRACT_CLAUSES,
   preparedAt: new Date('2026-03-01T10:00:00Z'),
@@ -88,7 +88,7 @@ test('contract form keeps entered details when restoring the form after scanning
     assetId: 'asset-1',
     recipientUid: 'recipient',
     condition: 'fair',
-    accessories: 'Dock',
+    accessories: ['Dock', 'Mouse'],
     observations: 'Pequeño rayón',
     clauses: 'Cláusulas personalizadas',
   });
@@ -97,6 +97,9 @@ test('contract form keeps entered details when restoring the form after scanning
   assert.match(markup, /name="recipientUid" required><option value="">Selecciona una persona<\/option><option value="recipient" selected/);
   assert.match(markup, /option value="fair" selected/);
   assert.match(markup, /value="Dock"/);
+  assert.match(markup, /value="Mouse"/);
+  assert.match(markup, /data-action="add-contract-accessory"/);
+  assert.equal((markup.match(/data-equipment-accessory-row/g) ?? []).length, 2);
   assert.match(markup, /Pequeño rayón/);
   assert.match(markup, /Cláusulas personalizadas/);
 });
@@ -108,6 +111,7 @@ test('contract preview includes delivery details, clauses and two signature pads
   assert.match(markup, /IT-A1B2C3D4 · Laptop/);
   assert.match(markup, /Usuario anterior/);
   assert.match(markup, /Cargador/);
+  assert.match(markup, /<li>Cargador<\/li><li>Estuche<\/li>/);
   assert.match(markup, /confirma que recibe el equipo/);
   assert.match(markup, /data-equipment-signature="recipient"/);
   assert.match(markup, /data-equipment-signature="deliverer"/);

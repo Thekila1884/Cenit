@@ -45,6 +45,7 @@ import {
   renderEquipmentContractForm,
   renderEquipmentContractPreview,
   renderEquipmentContractsPage,
+  renderEquipmentContractAccessoryField,
   type EquipmentContractFormValues,
 } from './modules/equipment-contracts-view';
 import {
@@ -239,6 +240,7 @@ let equipmentContractsSubscription: Unsubscribe | null = null;
 let equipmentContractsSubscriptionCompanyId = '';
 let equipmentContractDraft: EquipmentContractDraft | null = null;
 let equipmentContractFormValues: EquipmentContractFormValues | null = null;
+let equipmentContractSaving = false;
 let inventoryScannerStop: (() => void) | null = null;
 let inventoryScannerGeneration = 0;
 let loginCompanyId = '';
@@ -286,6 +288,8 @@ function errorText(error: unknown): string {
     'auth/network-request-failed': 'No se pudo conectar. Revisa tu conexión.',
     'permission-denied': 'Firestore rechazó la operación. Verifica los permisos de la cuenta y las reglas desplegadas.',
     'firestore/permission-denied': 'Firestore rechazó la operación. Verifica los permisos de la cuenta y las reglas desplegadas.',
+    'resource-exhausted': 'Firestore está limitando solicitudes temporalmente. Espera un minuto y vuelve a intentar guardar.',
+    'firestore/resource-exhausted': 'Firestore está limitando solicitudes temporalmente. Espera un minuto y vuelve a intentar guardar.',
     'functions/failed-precondition': 'La invitación no pudo completarse. Verifica la configuración de Firebase.',
     'functions/permission-denied': 'No tienes permiso para realizar esta acción.',
     'functions/unauthenticated': 'Tu sesión venció. Inicia sesión nuevamente.',
@@ -2783,10 +2787,31 @@ function equipmentContractFormValuesFrom(form: HTMLFormElement): EquipmentContra
     assetId: String(data.get('assetId') ?? ''),
     recipientUid: String(data.get('recipientUid') ?? ''),
     condition: isEquipmentCondition(condition) ? condition : 'good',
-    accessories: String(data.get('accessories') ?? ''),
+    accessories: data.getAll('accessories').map((value) => String(value).trim()).filter(Boolean),
     observations: String(data.get('observations') ?? ''),
     clauses: String(data.get('clauses') ?? ''),
   };
+}
+
+function updateEquipmentContractAccessoryRows(form: HTMLFormElement) {
+  const list = form.querySelector<HTMLElement>('[data-equipment-accessories]');
+  if (!list) return;
+  const rows = [...list.querySelectorAll<HTMLElement>('[data-equipment-accessory-row]')];
+  if (!rows.length) {
+    list.innerHTML = renderEquipmentContractAccessoryField(0, '', false);
+    return;
+  }
+  rows.forEach((row, index) => {
+    row.querySelector<HTMLInputElement>('input[name="accessories"]')?.setAttribute(
+      'aria-label',
+      `Artículo accesorio ${index + 1}`,
+    );
+    const removeButton = row.querySelector<HTMLButtonElement>('[data-action="remove-contract-accessory"]');
+    if (removeButton) {
+      removeButton.hidden = rows.length === 1;
+      removeButton.setAttribute('aria-label', `Quitar artículo accesorio ${index + 1}`);
+    }
+  });
 }
 
 function handleEquipmentContractPreview(form: HTMLFormElement) {
@@ -2794,7 +2819,7 @@ function handleEquipmentContractPreview(form: HTMLFormElement) {
   const values = equipmentContractFormValuesFrom(form);
   const asset = inventoryAssets.find((item) => item.id === values.assetId);
   const recipient = users.find((item) => item.uid === values.recipientUid && item.active);
-  const accessories = values.accessories.trim();
+  const accessories = values.accessories.join('\n');
   const observations = values.observations.trim();
   const clauses = values.clauses.trim();
   if (!asset || asset.archivedAt || !['available', 'assigned'].includes(asset.status)) {
@@ -2803,7 +2828,8 @@ function handleEquipmentContractPreview(form: HTMLFormElement) {
   if (!recipient || recipient.companyId !== profile.companyId) {
     return showToast('Selecciona una persona activa de esta empresa.');
   }
-  if (accessories.length > 500 || observations.length > 1000
+  if (values.accessories.some((item) => item.length > 100)
+    || accessories.length > 500 || observations.length > 1000
     || !clauses || clauses.length > 4000) {
     return showToast('Revisa la condición, accesorios, observaciones y cláusulas del contrato.');
   }
@@ -2859,6 +2885,7 @@ async function handleEquipmentContractSave() {
   if (!profile || !currentUser || !isStaff() || !equipmentContractDraft) {
     return showToast('No se pudo identificar la entrega o no tienes permiso para guardarla.');
   }
+  if (equipmentContractSaving) return;
   const signatures = equipmentContractSignatures();
   if (!signatures) return;
   const asset = inventoryAssets.find((item) => item.id === equipmentContractDraft!.assetId);
@@ -2871,6 +2898,9 @@ async function handleEquipmentContractSave() {
   const assetRef = doc(db, 'companies', profile.companyId, 'inventoryAssets', draft.assetId);
   const historyRef = doc(collection(assetRef, 'history'));
   const { preparedAt: _preparedAt, ...contractData } = draft;
+  const saveButton = root!.querySelector<HTMLButtonElement>('[data-action="save-equipment-contract"]');
+  equipmentContractSaving = true;
+  if (saveButton) saveButton.disabled = true;
   setBusy(true);
   try {
     const batch = writeBatch(db);
@@ -2920,6 +2950,8 @@ async function handleEquipmentContractSave() {
   } catch (error) {
     showToast(errorText(error));
   } finally {
+    equipmentContractSaving = false;
+    if (saveButton?.isConnected && equipmentContractDraft) saveButton.disabled = false;
     setBusy(false);
   }
 }
@@ -3671,8 +3703,6 @@ root.addEventListener('pointerdown', (event) => {
   if (!context || !bounds.width || !bounds.height) return;
   event.preventDefault();
   canvas.setPointerCapture(event.pointerId);
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  delete canvas.dataset.signed;
   delete canvas.dataset.hasStroke;
   canvas.dataset.drawing = 'true';
   context.beginPath();
@@ -3721,12 +3751,12 @@ root.addEventListener('pointercancel', (event) => {
     ? event.target.closest<HTMLCanvasElement>('[data-equipment-signature]')
     : null;
   if (!canvas?.dataset.drawing) return;
-  canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
   delete canvas.dataset.drawing;
+  if (canvas.dataset.hasStroke) canvas.dataset.signed = 'true';
   delete canvas.dataset.hasStroke;
-  delete canvas.dataset.signed;
+  const canvases = root!.querySelectorAll<HTMLCanvasElement>('[data-equipment-signature]');
   const saveButton = root!.querySelector<HTMLButtonElement>('[data-action="save-equipment-contract"]');
-  if (saveButton) saveButton.disabled = true;
+  if (saveButton) saveButton.disabled = [...canvases].some((item) => !item.dataset.signed);
 });
 
 root.addEventListener('submit', (event) => {
@@ -4019,6 +4049,20 @@ root.addEventListener('click', async (event) => {
   } else if (action === 'edit-equipment-contract') {
     if (!equipmentContractDraft) return showToast('No se pudo recuperar el borrador del contrato.');
     showInventoryModal(renderEquipmentContractForm(inventoryAssets, users, equipmentContractDraft), 'equipment-contract');
+  } else if (action === 'add-contract-accessory') {
+    const form = button.closest<HTMLFormElement>('#equipment-contract-form');
+    const list = form?.querySelector<HTMLElement>('[data-equipment-accessories]');
+    if (!form || !list) return showToast('No se pudo actualizar la lista de accesorios.');
+    const count = list.querySelectorAll('[data-equipment-accessory-row]').length;
+    if (count >= 12) return showToast('Puedes agregar hasta 12 artículos accesorios.');
+    list.insertAdjacentHTML('beforeend', renderEquipmentContractAccessoryField(count));
+    updateEquipmentContractAccessoryRows(form);
+    list.querySelector<HTMLInputElement>('.equipment-accessory-row:last-child input')?.focus();
+  } else if (action === 'remove-contract-accessory') {
+    const form = button.closest<HTMLFormElement>('#equipment-contract-form');
+    if (!form) return showToast('No se pudo actualizar la lista de accesorios.');
+    button.closest('[data-equipment-accessory-row]')?.remove();
+    updateEquipmentContractAccessoryRows(form);
   } else if (action === 'scan-equipment-contract') {
     if (!isStaff()) return showToast('Solo el personal de soporte puede escanear equipos para entrega.');
     const form = root!.querySelector<HTMLFormElement>('#equipment-contract-form');

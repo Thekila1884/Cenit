@@ -862,6 +862,15 @@ tbody tr:last-child td { border-bottom: 0; }
 .equipment-contract-form textarea { min-height: 90px; resize: vertical; line-height: 1.5; }
 .equipment-asset-picker { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
 .equipment-asset-picker .button { min-height: 40px; white-space: nowrap; }
+.equipment-accessories-section { display: grid; gap: 9px; }
+.equipment-accessories-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.equipment-accessories-heading > div { display: grid; gap: 4px; color: #d3dcea; font-size: 11px; }
+.equipment-accessories-heading small { color: var(--muted); font-size: 10px; }
+.equipment-accessories-list { display: grid; gap: 7px; }
+.equipment-accessory-row { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) 36px; gap: 7px; }
+.equipment-accessory-row .button { min-width: 36px; min-height: 38px; padding: 0; font-size: 17px; }
+.equipment-contract-accessory-list { display: grid; gap: 3px; margin: 0; padding-left: 16px; color: #27364a; font-size: 9px; line-height: 1.4; }
+.equipment-contract-accessory-list li { padding-left: 2px; overflow-wrap: anywhere; }
 .equipment-contract-preview { display: grid; justify-items: center; gap: 14px; padding: 20px; }
 .equipment-contract-preview-actions { display: flex; width: min(210mm, 100%); justify-content: space-between; gap: 10px; }
 .equipment-signature-notice { width: min(210mm, 100%); margin: 0; padding: 11px 13px; border: 1px solid #546b99; border-radius: 8px; color: #d8e4fa; background: #29395a; font-size: 11px; line-height: 1.5; }
@@ -911,6 +920,8 @@ tbody tr:last-child td { border-bottom: 0; }
   .equipment-contract-modal .equipment-contract-form { padding: 18px; }
   .equipment-asset-picker { grid-template-columns: minmax(0, 1fr); }
   .equipment-asset-picker .button { justify-self: start; }
+  .equipment-accessories-heading { align-items: start; }
+  .equipment-accessories-heading .button { flex: none; }
   .equipment-contract-preview { padding: 12px 8px; }
   .equipment-contract-preview-actions { flex-direction: column-reverse; }
   .equipment-contract-preview-actions .button { width: 100%; }
