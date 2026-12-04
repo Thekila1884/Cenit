@@ -108,6 +108,9 @@ export default async function handler(request, response) {
           '',
           'Si no esperabas esta invitación, puedes ignorar este mensaje.',
         ].join('\n'),
+        undefined,
+        undefined,
+        { actionUrl: passwordSetupLink, actionLabel: 'Configurar mi contraseña' },
       );
       logProgress('invitation-email-sent');
       return response.status(201).json({ email, sent: true });

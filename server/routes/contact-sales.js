@@ -53,6 +53,10 @@ export default async function handler(request, response) {
         message || 'Sin mensaje adicional.',
       ].join('\n'),
       email,
+      {
+        actionUrl: new URL('/#/home', request.headers.origin).toString(),
+        actionLabel: 'Ir a Cenit',
+      },
     );
     return response.status(200).json({ sent: true });
   } catch (error) {

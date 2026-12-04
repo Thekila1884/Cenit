@@ -84,6 +84,9 @@ async function createCompany(data, services) {
         `ID de empresa: ${companyRef.id}`,
         `Accede a Cenit en: ${services.loginUrl}`,
       ].join('\n'),
+      undefined,
+      undefined,
+      { actionUrl: passwordSetupLink, actionLabel: 'Configurar contraseña' },
     );
 
     return { companyId: companyRef.id, name, status: 'active' };

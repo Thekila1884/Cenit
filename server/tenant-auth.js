@@ -43,5 +43,13 @@ export async function requireTenantUser(request, auth, db) {
     throw new HttpError(403, 'La empresa no está activa.');
   }
 
-  return { uid, companyId, role, email: profile.email };
+  return {
+    uid,
+    companyId,
+    role,
+    email: profile.email,
+    companyName: typeof companySnapshot.get('name') === 'string'
+      ? companySnapshot.get('name')
+      : companyId,
+  };
 }

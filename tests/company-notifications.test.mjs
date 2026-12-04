@@ -196,6 +196,15 @@ test('applies separate role preferences and limits user notices to their own tic
     eventType: 'newComment',
     eventId: 'comment-1',
     ticketOwnerUid: 'user-owner',
+    applicationOrigin: 'https://cenit.example',
+    companyName: 'Acme Support',
+    emailDetails: [{ label: 'Prioridad', value: 'Alta' }],
+    emailAttachments: [{
+      filename: 'evidence.txt',
+      contentType: 'text/plain',
+      content: Buffer.from('evidence').toString('base64'),
+      size: 8,
+    }],
   });
 
   assert.deepEqual(delivery, { emailCount: 2, inAppCount: 3 });
@@ -204,6 +213,18 @@ test('applies separate role preferences and limits user notices to their own tic
     requests.map(({ options }) => JSON.parse(options.body).to[0]).sort(),
     ['admin@example.com', 'owner@example.com'],
   );
+  const emailsByRecipient = new Map(requests.map(({ options }) => {
+    const body = JSON.parse(options.body);
+    return [body.to[0], body];
+  }));
+  assert.match(emailsByRecipient.get('admin@example.com').html, /#\/tickets\/all/);
+  assert.match(emailsByRecipient.get('owner@example.com').html, /#\/tickets\/mine/);
+  assert.match(emailsByRecipient.get('admin@example.com').html, /Prioridad/);
+  assert.deepEqual(emailsByRecipient.get('owner@example.com').attachments, [{
+    filename: 'evidence.txt',
+    content: Buffer.from('evidence').toString('base64'),
+    content_type: 'text/plain',
+  }]);
   const noticePaths = [...services.documents.keys()].filter((path) => path.includes('/notifications/'));
   assert.equal(noticePaths.length, 3);
   assert.ok(noticePaths.some((path) => path.startsWith('users/admin-1/')));

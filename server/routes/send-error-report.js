@@ -74,6 +74,11 @@ export default async function handler(request, response) {
           'Descripción:',
           description,
         ].join('\n'),
+        undefined,
+        {
+          actionUrl: new URL('/#/home', request.headers.origin).toString(),
+          actionLabel: 'Ir a Cenit',
+        },
       );
       sent = true;
     } catch (error) {
@@ -95,6 +100,15 @@ export default async function handler(request, response) {
           title: 'Nuevo reporte de error',
           message: 'Se recibió un nuevo reporte de error.',
           relatedRecordId: reportRef.id,
+          applicationOrigin: request.headers.origin,
+          companyName,
+          emailDetails: [
+            { label: 'Reporte', value: reportRef.id },
+            { label: 'Empresa', value: `${companyName} (${companyId})` },
+            { label: 'Correo de contacto', value: email || reporter?.email || 'No indicado' },
+            { label: 'Pantalla', value: route || 'No especificada' },
+            { label: 'Descripción', value: description },
+          ],
         },
       );
     } catch (error) {

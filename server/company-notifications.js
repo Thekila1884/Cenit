@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sendEmail } from './resend.js';
 import { isValidEmail } from './request-guards.js';
+import { buildNotificationEmail, notificationActionUrl } from './notification-email.js';
 
 const eventTypes = ['newTicket', 'newComment', 'assignment', 'statusChange', 'errorReport'];
 const channelTypes = ['email', 'inApp'];
@@ -125,6 +126,11 @@ export async function notifyCompanyRecipients(services, {
   message,
   relatedRecordId,
   ticketOwnerUid,
+  applicationOrigin,
+  companyName,
+  emailDetails = [],
+  emailAttachments = [],
+  skippedAttachments = [],
 }) {
   const { db, FieldValue } = services;
   const settingsSnapshot = await db.doc(`companyNotificationSettings/${companyId}`).get();
@@ -162,6 +168,13 @@ export async function notifyCompanyRecipients(services, {
 
   const inAppRecipientIds = new Set();
   const emailRecipients = new Map();
+  const addEmailRecipient = (email, role) => {
+    const key = email.toLowerCase();
+    const existing = emailRecipients.get(key);
+    if (!existing || (!existing.role && role)) {
+      emailRecipients.set(key, { destination: email, role });
+    }
+  };
   members.forEach((member) => {
     const preference = roles[member.role];
     if (preference.events[eventType] !== true
@@ -170,7 +183,7 @@ export async function notifyCompanyRecipients(services, {
         && member.uid !== ticketOwnerUid)) return;
     if (preference.channels.inApp) inAppRecipientIds.add(member.uid);
     if (preference.channels.email && member.email) {
-      emailRecipients.set(member.email.toLowerCase(), member.email);
+      addEmailRecipient(member.email, member.role);
     }
   });
 
@@ -180,11 +193,11 @@ export async function notifyCompanyRecipients(services, {
       if (!member) return;
       if (additional.channels.inApp) inAppRecipientIds.add(member.uid);
       if (additional.channels.email && member.email) {
-        emailRecipients.set(member.email.toLowerCase(), member.email);
+        addEmailRecipient(member.email, member.role);
       }
     });
     if (additional.channels.email) {
-      additional.emails.forEach((email) => emailRecipients.set(email, email));
+      additional.emails.forEach((email) => addEmailRecipient(email, null));
     }
   }
 
@@ -211,15 +224,29 @@ export async function notifyCompanyRecipients(services, {
     inAppCount = created.filter(Boolean).length;
   }
 
-  const emailResults = await Promise.allSettled([...emailRecipients.entries()].map(([email, destination]) => (
-    sendEmail(
-      destination,
+  const emailResults = await Promise.allSettled([...emailRecipients.entries()].map(([email, recipient]) => {
+    const emailContent = buildNotificationEmail({
+      title,
+      message,
+      companyName: companyName || companyId,
+      details: [
+        ...emailDetails,
+        { label: 'Referencia', value: relatedRecordId },
+      ],
+      actionUrl: notificationActionUrl(applicationOrigin, eventType, recipient.role),
+      actionLabel: eventType === 'errorReport' ? 'Ver reporte en Cenit' : 'Ver en Cenit',
+      attachments: emailAttachments,
+      skippedAttachments,
+    });
+    return sendEmail(
+      recipient.destination,
       `Cenit · ${title.replace(/[\r\n]+/g, ' ').slice(0, 150)}`,
-      `${message}\n\nEmpresa: ${companyId}\nReferencia: ${relatedRecordId}`,
+      emailContent.text,
       undefined,
       `cenit-${stableId(eventId, eventType, email)}`,
-    )
-  )));
+      { html: emailContent.html, attachments: emailAttachments },
+    );
+  }));
   const failedEmails = emailResults.filter((result) => result.status === 'rejected').length;
   if (failedEmails) {
     console.error('Cenit notification email delivery failed', {

@@ -2,7 +2,9 @@ import { notifyCompanyRecipients } from '../company-notifications.js';
 import { getFirebaseAdmin } from '../firebase-admin.js';
 import { HttpError } from '../http-error.js';
 import { isSameOrigin } from '../request-guards.js';
+import { getSupabaseStorage } from '../supabase-storage.js';
 import { requireTenantUser } from '../tenant-auth.js';
+import { prepareNotificationAttachments } from '../notification-email.js';
 
 const ticketIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const eventIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -11,6 +13,43 @@ function ticketTitle(ticket) {
   return typeof ticket.title === 'string' && ticket.title.trim()
     ? ticket.title.trim().slice(0, 120)
     : 'Solicitud sin título';
+}
+
+function dateLabel(value) {
+  const date = value?.toDate?.();
+  return date instanceof Date && !Number.isNaN(date.getTime())
+    ? new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+    : '';
+}
+
+function ticketDetails(ticket, ticketId, companyName, companyId) {
+  const statusLabels = {
+    abierto: 'Abierto',
+    progreso: 'En progreso',
+    revision: 'En revisión',
+    resuelto: 'Resuelto',
+  };
+  const priorityLabels = {
+    baja: 'Baja',
+    media: 'Media',
+    alta: 'Alta',
+    critica: 'Crítica',
+  };
+  const category = [ticket.category, ticket.categoryType, ticket.issue]
+    .filter((value) => typeof value === 'string' && value.trim())
+    .join(' · ');
+  return [
+    { label: 'Empresa', value: `${companyName} (${companyId})` },
+    { label: 'Solicitud', value: ticketId },
+    { label: 'Solicitante', value: typeof ticket.createdByName === 'string' ? ticket.createdByName : 'No disponible' },
+    ...(category ? [{ label: 'Categoría', value: category }] : []),
+    ...(priorityLabels[ticket.priority] ? [{ label: 'Prioridad', value: priorityLabels[ticket.priority] }] : []),
+    ...(statusLabels[ticket.status] ? [{ label: 'Estado', value: statusLabels[ticket.status] }] : []),
+    ...(typeof ticket.dueDate === 'string' && ticket.dueDate
+      ? [{ label: 'Fecha límite', value: ticket.dueDate }]
+      : []),
+    ...(dateLabel(ticket.createdAt) ? [{ label: 'Creada', value: dateLabel(ticket.createdAt) }] : []),
+  ];
 }
 
 export default async function handler(request, response) {
@@ -47,11 +86,17 @@ export default async function handler(request, response) {
     let title;
     let message;
     let relatedRecordId = ticketId;
+    let emailDetails = ticketDetails(ticket, ticketId, actor.companyName, actor.companyId);
+    let emailAttachments = [];
+    let skippedAttachments = [];
 
     if (eventType === 'newTicket') {
       if (ticket.createdBy !== actor.uid) throw new HttpError(403, 'No puedes notificar esta solicitud.');
       title = `Nueva solicitud: ${ticketTitle(ticket)}`;
       message = `${typeof ticket.createdByName === 'string' ? ticket.createdByName : 'Un usuario'} creó una nueva solicitud.`;
+      if (typeof ticket.description === 'string' && ticket.description.trim()) {
+        emailDetails.push({ label: 'Descripción', value: ticket.description.trim() });
+      }
     } else if (eventType === 'newComment') {
       const commentId = data.commentId;
       if (typeof commentId !== 'string' || !ticketIdPattern.test(commentId)) {
@@ -64,7 +109,30 @@ export default async function handler(request, response) {
       const comment = commentSnapshot.data();
       eventId = commentId;
       title = `Nuevo comentario en: ${ticketTitle(ticket)}`;
-      message = `${typeof comment.authorName === 'string' ? comment.authorName : 'Un usuario'} agregó un comentario o archivo a la solicitud.`;
+      const attachments = Array.isArray(comment.attachments) ? comment.attachments : [];
+      const expectedPaths = attachments.map((_, index) => (
+        `ticket-attachments/${actor.companyId}/${ticketId}/${actor.uid}/${commentId}-${index}`
+      ));
+      if (attachments.length) {
+        const prepared = await prepareNotificationAttachments(
+          getSupabaseStorage().storage,
+          attachments,
+          expectedPaths,
+        );
+        emailAttachments = prepared.attachments;
+        skippedAttachments = prepared.skippedAttachments;
+      }
+      const commentText = typeof comment.text === 'string' ? comment.text.trim() : '';
+      message = commentText || (attachments.length
+        ? 'Se agregaron archivos a esta solicitud.'
+        : 'Se agregó una actualización a esta solicitud.');
+      emailDetails.push({
+        label: 'Autor del comentario',
+        value: typeof comment.authorName === 'string' ? comment.authorName : 'Un usuario',
+      });
+      if (attachments.length) {
+        emailDetails.push({ label: 'Archivos', value: `${attachments.length} archivo(s)` });
+      }
     } else {
       if (actor.role === 'user') throw new HttpError(403, 'No tienes permiso para notificar este cambio.');
       const expectedType = eventType === 'assignment' ? 'assignment' : 'statusChange';
@@ -85,6 +153,14 @@ export default async function handler(request, response) {
           revision: 'En revisión',
           resuelto: 'Resuelto',
         }[String(ticket.status)] ?? 'Actualizado')}.`;
+      if (eventType === 'assignment') {
+        const peopleCount = Array.isArray(ticket.assignedToIds) ? ticket.assignedToIds.length : 0;
+        const teamsCount = Array.isArray(ticket.assignedTeamIds) ? ticket.assignedTeamIds.length : 0;
+        emailDetails.push({
+          label: 'Asignación',
+          value: `${peopleCount} persona(s) y ${teamsCount} equipo(s)`,
+        });
+      }
     }
 
     const delivery = await notifyCompanyRecipients(
@@ -97,6 +173,11 @@ export default async function handler(request, response) {
         message,
         relatedRecordId,
         ticketOwnerUid: ticket.createdBy,
+        applicationOrigin: request.headers.origin,
+        companyName: actor.companyName,
+        emailDetails,
+        emailAttachments,
+        skippedAttachments,
       },
     );
     return response.status(200).json({ sent: true, ...delivery });
