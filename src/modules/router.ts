@@ -1,5 +1,18 @@
 export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'company-panel' | 'settings' | 'inventory' | 'contracts' | 'notifications';
 export type AppRoute = AuthenticatedRoute | 'home' | 'login';
+export type CompanyPanelModule = 'overview' | 'mine' | 'tickets' | 'users' | 'reports' | 'settings' | 'inventory' | 'contracts' | 'notifications';
+
+const companyPanelModules: CompanyPanelModule[] = [
+  'overview',
+  'mine',
+  'tickets',
+  'users',
+  'reports',
+  'settings',
+  'inventory',
+  'contracts',
+  'notifications',
+];
 
 const routePaths: Record<AppRoute, string> = {
   home: '/home',
@@ -40,4 +53,14 @@ export function inventoryCompanyIdFromHash(hash: string) {
 export function companyIdFromHash(hash: string) {
   const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
   return new URLSearchParams(query).get('company') ?? '';
+}
+
+export function companyPanelModuleFromHash(hash: string): CompanyPanelModule {
+  const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
+  const module = new URLSearchParams(query).get('module');
+  return companyPanelModules.find((item) => item === module) ?? 'overview';
+}
+
+export function companyPanelHref(companyId: string, module: CompanyPanelModule = 'overview') {
+  return `${routeHref('company-panel')}?company=${encodeURIComponent(companyId)}&module=${module}`;
 }

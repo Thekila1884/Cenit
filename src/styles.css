@@ -233,6 +233,29 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .company-panel-preview-heading h1, .company-panel-recent-heading h2 { margin: 0 0 5px; }
 .company-panel-preview-heading .eyebrow, .company-panel-recent-heading .eyebrow { margin: 0 0 7px; }
 .company-panel-preview-heading .muted { margin: 0; }
+.company-panel-page { display: grid; align-content: start; gap: 20px; }
+.company-inspection-shell .company-preview-sidebar { margin: 8px 0 16px; }
+.company-inspection-shell .navigation { align-content: start; }
+.company-inspection-shell .sidebar-bottom { margin-top: auto; }
+.company-panel-module { display: grid; gap: 18px; min-width: 0; }
+.company-panel-module > h1 { margin: 0; }
+.company-panel-module > .muted { margin: -12px 0 0; }
+.company-panel-company-info { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.company-panel-company-info article, .company-panel-setting-grid article { display: grid; align-content: start; gap: 9px; padding: 18px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
+.company-panel-company-info span { color: var(--muted); font-size: 12px; }
+.company-panel-company-info strong { overflow-wrap: anywhere; color: var(--ink); }
+.company-panel-company-info small { color: var(--muted); overflow-wrap: anywhere; }
+.company-panel-setting-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.company-panel-setting-grid h2 { margin: 0; font-size: 15px; }
+.company-panel-setting-grid p { margin: 0; color: var(--muted); font-size: 13px; }
+.company-panel-setting-grid ul { display: grid; gap: 8px; margin: 0; padding-left: 20px; color: var(--ink); font-size: 13px; }
+.company-panel-setting-grid ul ul { margin-top: 6px; color: var(--muted); }
+.company-panel-notifications { display: grid; gap: 10px; }
+.company-panel-notifications article { padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.company-panel-notifications article.unread { border-color: #7084d4; }
+.company-panel-notifications article > div { display: flex; justify-content: space-between; gap: 14px; }
+.company-panel-notifications article span, .company-panel-notifications article p { color: var(--muted); font-size: 12px; }
+.company-panel-notifications article p { margin: 9px 0 0; }
 .company-panel-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .company-panel-metrics article, .company-panel-recent { padding: 18px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
 .company-panel-metrics article { display: grid; gap: 12px; }
@@ -394,6 +417,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .company-notification-test-card form { grid-template-columns: 1fr; }
   .company-panel-preview-banner { align-items: flex-start; flex-direction: column; }
   .company-panel-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .company-panel-company-info, .company-panel-setting-grid { grid-template-columns: 1fr; }
+  .company-panel-notifications article > div { align-items: flex-start; flex-direction: column; }
   .company-test-files, .company-test-note { grid-column: auto; }
   .inventory-config-columns { grid-template-columns: 1fr; }
   .inventory-toolbar { flex-wrap: wrap; }

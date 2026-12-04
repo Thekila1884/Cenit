@@ -39,7 +39,12 @@ import {
 import { escapeHtml } from './modules/escape-html';
 import { renderHomeView } from './modules/home-view';
 import { renderCompanies } from './modules/companies-view';
-import { renderCompanyPanelPreview, type CompanyPanelSnapshot } from './modules/company-panel-view';
+import {
+  renderCompanyPanelPreview,
+  type CompanyPanelSnapshot,
+  type CompanyPanelTicket,
+  type CompanyPanelUser,
+} from './modules/company-panel-view';
 import { renderNotifications } from './modules/notifications-view';
 import { getConsoleErrorSnapshot, installConsoleErrorCapture } from './modules/console-error-capture';
 import {
@@ -60,9 +65,12 @@ import {
   inventoryAssetIdFromHash,
   inventoryCompanyIdFromHash,
   companyIdFromHash,
+  companyPanelHref,
+  companyPanelModuleFromHash,
   routeFromHash,
   routeHref,
   type AuthenticatedRoute,
+  type CompanyPanelModule,
 } from './modules/router';
 import { isSalesPlanId, renderSalesContactDialog, type SalesPlanId } from './modules/sales-view';
 import { renderDepartmentField, renderTeamEditor, renderTicketSettings } from './modules/settings-view';
@@ -209,6 +217,7 @@ let companyPanelLoading = false;
 let companyPanelLoadError = '';
 let companyPanelCompanyId = '';
 let companyPanelRequestId = 0;
+let companyPanelModule: CompanyPanelModule = 'overview';
 let companyNotificationSettings: CompanyNotificationSettings = defaultCompanyNotificationSettings();
 let userNotifications: UserNotification[] = [];
 let notificationsLoadError = '';
@@ -310,6 +319,15 @@ function errorText(error: unknown): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function clearCompanyPanel() {
+  companyPanelRequestId += 1;
+  companyPanel = null;
+  companyPanelLoading = false;
+  companyPanelLoadError = '';
+  companyPanelCompanyId = '';
+  companyPanelModule = 'overview';
 }
 
 async function postVercelApi(
@@ -994,6 +1012,237 @@ async function loadCompanies() {
   companiesLoadError = '';
 }
 
+function parseCompanyPanelSnapshot(value: unknown, companyId: string): CompanyPanelSnapshot {
+  if (!isRecord(value)) throw new Error('La respuesta del panel de empresa no es válida.');
+  const metrics = value.metrics;
+  const rawTicketStatuses = value.ticketStatuses;
+  const rawSettings = value.settings;
+  if (value.companyId !== companyId
+    || typeof value.companyName !== 'string'
+    || (value.status !== 'active' && value.status !== 'paused' && value.status !== 'deleted')
+    || (value.createdAt !== null && typeof value.createdAt !== 'number')
+    || !isRecord(metrics)
+    || !isRecord(rawTicketStatuses)
+    || !isRecord(rawSettings)
+    || !Array.isArray(value.tickets)
+    || !Array.isArray(value.myTickets)
+    || !Array.isArray(value.users)
+    || !Array.isArray(value.assets)
+    || !Array.isArray(value.contracts)
+    || !Array.isArray(value.notifications)
+    || !Array.isArray(value.errorReports)) {
+    throw new Error('La respuesta del panel de empresa no es válida.');
+  }
+  const metric = (key: string) => {
+    const result = metrics[key];
+    if (typeof result !== 'number' || !Number.isFinite(result) || result < 0) {
+      throw new Error('El panel de empresa contiene métricas no válidas.');
+    }
+    return result;
+  };
+  const stringValue = (record: Record<string, unknown>, key: string, label: string) => {
+    const result = record[key];
+    if (typeof result !== 'string') throw new Error(`${label} contiene datos no válidos.`);
+    return result;
+  };
+  const timestampValue = (record: Record<string, unknown>, key: string, label: string) => {
+    const result = record[key];
+    if (result !== null && (typeof result !== 'number' || !Number.isFinite(result))) {
+      throw new Error(`${label} contiene una fecha no válida.`);
+    }
+    return result;
+  };
+  const parseUser = (entry: unknown, label: string): CompanyPanelUser => {
+    if (!isRecord(entry)
+      || (entry.role !== 'admin' && entry.role !== 'agent' && entry.role !== 'user')
+      || typeof entry.active !== 'boolean') {
+      throw new Error(`${label} contiene usuarios no válidos.`);
+    }
+    return {
+      uid: stringValue(entry, 'uid', label),
+      name: stringValue(entry, 'name', label),
+      email: stringValue(entry, 'email', label),
+      department: stringValue(entry, 'department', label),
+      role: entry.role,
+      active: entry.active,
+    };
+  };
+  const users = value.users.map((entry) => parseUser(entry, 'La lista de usuarios'));
+  const primaryAdmin = value.primaryAdmin === null ? null : parseUser(value.primaryAdmin, 'El administrador');
+  const parseTicket = (entry: unknown): CompanyPanelTicket => {
+    if (!isRecord(entry)
+      || (entry.ticketNumber !== null && typeof entry.ticketNumber !== 'number')) {
+      throw new Error('La lista de tickets contiene datos no válidos.');
+    }
+    if ((entry.assignedTo !== null && typeof entry.assignedTo !== 'string')
+      || !Array.isArray(entry.assignedToIds)
+      || !entry.assignedToIds.every((uid) => typeof uid === 'string')
+      || !Array.isArray(entry.assignedTeamIds)
+      || !entry.assignedTeamIds.every((teamId) => typeof teamId === 'string')) {
+      throw new Error('Las asignaciones de tickets no son válidas.');
+    }
+    return {
+      id: stringValue(entry, 'id', 'La lista de tickets'),
+      ticketNumber: entry.ticketNumber,
+      title: stringValue(entry, 'title', 'La lista de tickets'),
+      status: stringValue(entry, 'status', 'La lista de tickets'),
+      priority: stringValue(entry, 'priority', 'La lista de tickets'),
+      createdBy: stringValue(entry, 'createdBy', 'La lista de tickets'),
+      createdByName: stringValue(entry, 'createdByName', 'La lista de tickets'),
+      assignedTo: entry.assignedTo,
+      assignedToIds: entry.assignedToIds,
+      assignedTeamIds: entry.assignedTeamIds,
+      category: stringValue(entry, 'category', 'La lista de tickets'),
+      createdAt: timestampValue(entry, 'createdAt', 'La lista de tickets'),
+    };
+  };
+  const tickets = value.tickets.map(parseTicket);
+  const myTickets = value.myTickets.map(parseTicket);
+  const ticketStatuses = Object.fromEntries(Object.entries(rawTicketStatuses).map(([status, count]) => {
+    if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) {
+      throw new Error('El resumen de estados de ticket no es válido.');
+    }
+    return [status, count];
+  }));
+  const categories = rawSettings.ticketCategories;
+  const teams = rawSettings.ticketTeams;
+  const routing = rawSettings.ticketRouting;
+  const departments = rawSettings.departments;
+  if (!Array.isArray(categories) || !Array.isArray(teams) || !Array.isArray(routing)
+    || !Array.isArray(departments) || !departments.every((item) => typeof item === 'string')) {
+    throw new Error('Los ajustes de empresa contienen datos no válidos.');
+  }
+  const ticketCategories = categories.map((entry) => {
+    if (!isRecord(entry) || typeof entry.name !== 'string' || !Array.isArray(entry.types)) {
+      throw new Error('Las categorías del cliente no son válidas.');
+    }
+    return {
+      name: entry.name,
+      types: entry.types.map((type) => {
+        if (!isRecord(type) || typeof type.name !== 'string'
+          || !Array.isArray(type.issues) || !type.issues.every((issue) => typeof issue === 'string')) {
+          throw new Error('Los tipos de categoría del cliente no son válidos.');
+        }
+        return { name: type.name, issues: type.issues };
+      }),
+    };
+  });
+  const ticketTeams = teams.map((entry) => {
+    if (!isRecord(entry) || typeof entry.id !== 'string' || typeof entry.name !== 'string'
+      || !Array.isArray(entry.memberIds) || !entry.memberIds.every((memberId) => typeof memberId === 'string')) {
+      throw new Error('Los equipos de soporte del cliente no son válidos.');
+    }
+    return { id: entry.id, name: entry.name, memberIds: entry.memberIds };
+  });
+  const ticketRouting = routing.map((entry) => {
+    if (!isRecord(entry)
+      || typeof entry.category !== 'string'
+      || typeof entry.type !== 'string'
+      || typeof entry.issue !== 'string'
+      || !Array.isArray(entry.teamNames)
+      || !entry.teamNames.every((name) => typeof name === 'string')
+      || !Array.isArray(entry.userNames)
+      || !entry.userNames.every((name) => typeof name === 'string')) {
+      throw new Error('Las reglas de asignación automática del cliente no son válidas.');
+    }
+    return {
+      category: entry.category,
+      type: entry.type,
+      issue: entry.issue,
+      teamNames: entry.teamNames,
+      userNames: entry.userNames,
+    };
+  });
+  const assets = value.assets.map((entry) => {
+    if (!isRecord(entry)
+      || typeof entry.archived !== 'boolean'
+      || (entry.updatedAt !== null && typeof entry.updatedAt !== 'number')) {
+      throw new Error('El inventario del cliente contiene datos no válidos.');
+    }
+    return {
+      id: stringValue(entry, 'id', 'El inventario'),
+      assetTag: stringValue(entry, 'assetTag', 'El inventario'),
+      name: stringValue(entry, 'name', 'El inventario'),
+      categoryName: stringValue(entry, 'categoryName', 'El inventario'),
+      manufacturer: stringValue(entry, 'manufacturer', 'El inventario'),
+      model: stringValue(entry, 'model', 'El inventario'),
+      status: stringValue(entry, 'status', 'El inventario'),
+      assignedToName: stringValue(entry, 'assignedToName', 'El inventario'),
+      locationName: stringValue(entry, 'locationName', 'El inventario'),
+      archived: entry.archived,
+      updatedAt: entry.updatedAt,
+    };
+  });
+  const contracts = value.contracts.map((entry) => {
+    if (!isRecord(entry)) throw new Error('Los contratos del cliente contienen datos no válidos.');
+    return {
+      id: stringValue(entry, 'id', 'Los contratos'),
+      contractNumber: stringValue(entry, 'contractNumber', 'Los contratos'),
+      assetTag: stringValue(entry, 'assetTag', 'Los contratos'),
+      assetName: stringValue(entry, 'assetName', 'Los contratos'),
+      recipientName: stringValue(entry, 'recipientName', 'Los contratos'),
+      recipientDepartment: stringValue(entry, 'recipientDepartment', 'Los contratos'),
+      deliveredByName: stringValue(entry, 'deliveredByName', 'Los contratos'),
+      condition: stringValue(entry, 'condition', 'Los contratos'),
+      deliveredAt: timestampValue(entry, 'deliveredAt', 'Los contratos'),
+    };
+  });
+  const notifications = value.notifications.map((entry) => {
+    if (!isRecord(entry) || typeof entry.read !== 'boolean') {
+      throw new Error('Las notificaciones del cliente contienen datos no válidos.');
+    }
+    return {
+      id: stringValue(entry, 'id', 'Las notificaciones'),
+      eventType: stringValue(entry, 'eventType', 'Las notificaciones'),
+      title: stringValue(entry, 'title', 'Las notificaciones'),
+      message: stringValue(entry, 'message', 'Las notificaciones'),
+      read: entry.read,
+      createdAt: timestampValue(entry, 'createdAt', 'Las notificaciones'),
+    };
+  });
+  const errorReports = value.errorReports.map((entry) => {
+    if (!isRecord(entry)) throw new Error('Los reportes de error del cliente no son válidos.');
+    return {
+      id: stringValue(entry, 'id', 'Los reportes de error'),
+      title: stringValue(entry, 'title', 'Los reportes de error'),
+      status: stringValue(entry, 'status', 'Los reportes de error'),
+      createdAt: timestampValue(entry, 'createdAt', 'Los reportes de error'),
+    };
+  });
+
+  return {
+    companyId,
+    companyName: value.companyName,
+    status: value.status,
+    createdAt: value.createdAt,
+    primaryAdmin,
+    metrics: {
+      tickets: metric('tickets'),
+      openTickets: metric('openTickets'),
+      activeUsers: metric('activeUsers'),
+      assets: metric('assets'),
+      assignedAssets: metric('assignedAssets'),
+      contracts: metric('contracts'),
+      errorReports: metric('errorReports'),
+    },
+    ticketStatuses,
+    tickets,
+    myTickets,
+    users,
+    settings: {
+      ticketCategories,
+      ticketTeams,
+      ticketRouting,
+      departments,
+      notificationSettings: rawSettings.notificationSettings,
+    },
+    assets,
+    contracts,
+    notifications,
+    errorReports,
+  };
+}
+
 async function loadCompanyPanel(companyId: string) {
   const requestId = ++companyPanelRequestId;
   const signedInUser = currentUser;
@@ -1012,55 +1261,7 @@ async function loadCompanyPanel(companyId: string) {
     if (requestId !== companyPanelRequestId
       || activeView !== 'company-panel'
       || companyPanelCompanyId !== companyId) return;
-    if (!isRecord(result.panel)
-      || result.panel.companyId !== companyId
-      || typeof result.panel.companyName !== 'string'
-      || (result.panel.status !== 'active' && result.panel.status !== 'paused' && result.panel.status !== 'deleted')
-      || !isRecord(result.panel.metrics)
-      || !Array.isArray(result.panel.recentTickets)) {
-      throw new Error('La respuesta del panel de empresa no es válida.');
-    }
-
-    const metrics = result.panel.metrics;
-    const numericMetrics = ['tickets', 'openTickets', 'activeUsers', 'assets', 'assignedAssets', 'contracts'];
-    if (numericMetrics.some((key) => typeof metrics[key] !== 'number' || !Number.isFinite(metrics[key]))) {
-      throw new Error('El panel de empresa contiene métricas no válidas.');
-    }
-    const recentTickets = result.panel.recentTickets.map((entry) => {
-      if (!isRecord(entry)
-        || typeof entry.id !== 'string'
-        || typeof entry.title !== 'string'
-        || typeof entry.status !== 'string'
-        || typeof entry.priority !== 'string'
-        || typeof entry.createdByName !== 'string'
-        || (entry.ticketNumber !== null && typeof entry.ticketNumber !== 'number')
-        || (entry.createdAt !== null && typeof entry.createdAt !== 'number')) {
-        throw new Error('La lista de tickets del panel contiene datos no válidos.');
-      }
-      return {
-        id: entry.id,
-        title: entry.title,
-        status: entry.status,
-        priority: entry.priority,
-        createdByName: entry.createdByName,
-        ticketNumber: entry.ticketNumber,
-        createdAt: entry.createdAt,
-      };
-    });
-    companyPanel = {
-      companyId,
-      companyName: result.panel.companyName,
-      status: result.panel.status,
-      metrics: {
-        tickets: metrics.tickets as number,
-        openTickets: metrics.openTickets as number,
-        activeUsers: metrics.activeUsers as number,
-        assets: metrics.assets as number,
-        assignedAssets: metrics.assignedAssets as number,
-        contracts: metrics.contracts as number,
-      },
-      recentTickets,
-    };
+    companyPanel = parseCompanyPanelSnapshot(result.panel, companyId);
   } catch (error) {
     if (requestId === companyPanelRequestId
       && activeView === 'company-panel'
@@ -1127,6 +1328,19 @@ function visibleTickets() {
   });
 }
 
+function renderCompanyPanelApp() {
+  if (!profile || !currentUser || activeView !== 'company-panel') return false;
+  root!.innerHTML = renderCompanyPanelPreview(
+    companyPanel,
+    companyPanelCompanyId,
+    companyPanelModule,
+    companyPanelLoading,
+    companyPanelLoadError,
+    profile.name,
+  );
+  return true;
+}
+
 function renderApp() {
   const signedInUser = currentUser;
   if (!profile || !signedInUser) return;
@@ -1138,6 +1352,7 @@ function renderApp() {
   if (activeView === 'tickets' && !isStaff()) activeView = 'mine';
   if (activeView === 'settings' && !isAdmin()) activeView = 'mine';
   if (activeView === 'contracts' && !isStaff()) activeView = 'mine';
+  if (renderCompanyPanelApp()) return;
 
   const openCount = tickets.filter((ticket) => ticket.status !== 'resuelto').length;
   const myOpenCount = tickets.filter((ticket) => ticket.status !== 'resuelto'
@@ -1226,9 +1441,7 @@ function renderApp() {
       <main class="workspace">
         <header class="topbar"><span class="breadcrumbs">Cenit <span>/</span> ${pageTitle}</span><div class="topbar-actions">${activeView === 'company-panel' ? '' : '<button class="button secondary" type="button" data-action="report-error">Reportar error</button>'}<span class="online"><i></i> Conectado</span></div></header>
         <section class="page-content">
-          ${activeView === 'company-panel'
-            ? renderCompanyPanelPreview(companyPanel, companyPanelCompanyId, companyPanelLoading, companyPanelLoadError)
-            : activeView === 'reports' || activeView === 'error-reports' ? `
+          ${activeView === 'reports' || activeView === 'error-reports' ? `
             <div class="page-heading">
               <div><p class="eyebrow">INFORMACIÓN</p><h1>Información</h1><p class="muted">${pageDescription}</p></div>
             </div>
@@ -1307,6 +1520,10 @@ async function renderCurrentRoute() {
   let nextRoute: AuthenticatedRoute = requestedRoute === 'home' || requestedRoute === 'login'
     ? 'mine'
     : requestedRoute;
+  const missingCompanyPanelId = nextRoute === 'company-panel'
+    && isPlatformAdmin()
+    && !/^(\d{4}|\d{10})$/.test(companyIdFromHash(window.location.hash));
+  if (missingCompanyPanelId) nextRoute = 'companies';
   if (((nextRoute === 'users' || nextRoute === 'reports' || nextRoute === 'error-reports' || nextRoute === 'settings') && !isAdmin())
     || ((nextRoute === 'tickets' || nextRoute === 'contracts') && !isStaff())
     || ((nextRoute === 'companies' || nextRoute === 'company-panel') && !isPlatformAdmin())) {
@@ -1341,9 +1558,17 @@ async function renderCurrentRoute() {
     }
   }
   if (activeView === 'company-panel') {
-    await loadCompanyPanel(companyIdFromHash(window.location.hash));
+    const hash = window.location.hash;
+    const requestedCompanyId = companyIdFromHash(hash);
+    companyPanelModule = companyPanelModuleFromHash(hash);
+    if (companyPanelCompanyId !== requestedCompanyId || !companyPanel) {
+      const panelLoad = loadCompanyPanel(requestedCompanyId);
+      renderApp();
+      await panelLoad;
+    }
   }
   renderApp();
+  if (missingCompanyPanelId) showToast('Selecciona “Ver panel” junto a una empresa para abrir su vista.');
   if (activeView === 'error-reports' && pendingErrorReportId) {
     const reportCard = [...root!.querySelectorAll<HTMLElement>('[data-report-id]')]
       .find((card) => card.dataset.reportId === pendingErrorReportId);
@@ -1366,9 +1591,12 @@ async function renderCurrentRoute() {
   }
   if (reportsLoadError) showToast(`No se pudieron cargar los reportes. ${reportsLoadError}`);
 
+  const requestedCompanyId = companyIdFromHash(window.location.hash);
   const expectedHash = nextRoute === 'inventory' && inventoryAssetIdFromHash(window.location.hash)
     ? window.location.hash
-    : routeHref(nextRoute);
+    : nextRoute === 'company-panel' && requestedCompanyId
+      ? companyPanelHref(requestedCompanyId, companyPanelModule)
+      : routeHref(nextRoute);
   if (window.location.hash !== expectedHash) window.location.hash = expectedHash;
 }
 
@@ -4190,7 +4418,7 @@ root.addEventListener('click', async (event) => {
     if (!isPlatformAdmin()) return showToast('Solo la administración de plataforma puede consultar paneles de empresas.');
     const companyId = button.dataset.id;
     if (!companyId) return showToast('No se pudo identificar la empresa.');
-    window.location.hash = `${routeHref('company-panel')}?company=${encodeURIComponent(companyId)}`;
+    window.location.hash = companyPanelHref(companyId);
   } else if (action === 'new-equipment-contract') {
     if (!isStaff()) return showToast('Solo el personal de soporte puede preparar contratos.');
     equipmentContractDraft = null;
@@ -4596,6 +4824,7 @@ root.addEventListener('click', (event) => {
 onIdTokenChanged(auth, async (user) => {
   if (notificationSubscriptionUid && notificationSubscriptionUid !== user?.uid) {
     stopNotificationListener();
+    clearCompanyPanel();
   }
   if (mfaSetupInProgress && user?.uid === currentUser?.uid) return;
   const generation = ++authProcessingGeneration;
@@ -4670,6 +4899,7 @@ onIdTokenChanged(auth, async (user) => {
     if (syncResult.mfaEnrollmentRequired === true) {
       profile = null;
       platformAdminAccess = false;
+      clearCompanyPanel();
       stopInventoryScanner();
       stopInventoryListeners();
       stopEquipmentContractsListener();
@@ -4703,6 +4933,7 @@ onIdTokenChanged(auth, async (user) => {
     if (syncResult.mfaChallengeRequired === true) {
       profile = null;
       platformAdminAccess = false;
+      clearCompanyPanel();
       stopInventoryScanner();
       stopInventoryListeners();
       stopEquipmentContractsListener();

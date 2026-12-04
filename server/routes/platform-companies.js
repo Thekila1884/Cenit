@@ -3,7 +3,7 @@ import { getFirebaseAdmin } from '../firebase-admin.js';
 import { HttpError } from '../http-error.js';
 import { isSameOrigin, isValidEmail } from '../request-guards.js';
 import { isValidCompanyId } from '../tenant-auth.js';
-import { PLATFORM_COMPANY_ID, requirePlatformAdmin } from '../platform-auth.js';
+import { requirePlatformAdmin } from '../platform-auth.js';
 import { sendEmail } from '../resend.js';
 import {
   buildPlatformNotificationTestEmail,
@@ -250,50 +250,265 @@ export default async function handler(request, response) {
       const assets = services.db.collection(`companies/${companyId}/inventoryAssets`);
       const contracts = services.db.collection(`companies/${companyId}/equipmentContracts`);
       const [
-        ticketCount,
-        openTicketCount,
-        activeUserCount,
-        assetCount,
-        assignedAssetCount,
-        contractCount,
-        recentTickets,
+        ticketSnapshot,
+        userSnapshot,
+        assetSnapshot,
+        contractSnapshot,
+        settingsSnapshot,
+        notificationSettingsSnapshot,
+        categorySnapshot,
+        locationSnapshot,
+        errorReportSnapshot,
       ] = await Promise.all([
-        companyTickets.count().get(),
-        companyTickets.where('status', 'in', ['abierto', 'progreso', 'revision']).count().get(),
-        users.where('active', '==', true).count().get(),
-        assets.count().get(),
-        assets.where('status', '==', 'assigned').count().get(),
-        contracts.count().get(),
-        companyTickets.orderBy('createdAt', 'desc').limit(8).get(),
+        companyTickets.get(),
+        users.get(),
+        assets.get(),
+        contracts.get(),
+        services.db.doc(`companySettings/${companyId}`).get(),
+        services.db.doc(`companyNotificationSettings/${companyId}`).get(),
+        services.db.collection(`companies/${companyId}/inventoryCategories`).get(),
+        services.db.collection(`companies/${companyId}/inventoryLocations`).get(),
+        services.db.collection('errorReports').where('companyId', '==', companyId).get(),
       ]);
       const company = companySnapshot.data();
       const validStatuses = new Set(['abierto', 'progreso', 'revision', 'resuelto', 'anulado']);
       const validPriorities = new Set(['baja', 'media', 'alta', 'critica']);
+      const companyTicketsData = ticketSnapshot.docs
+        .map((item) => ({ ...item.data(), id: item.id }))
+        .filter((ticket) => ticket.companyId === companyId)
+        .sort((a, b) => (timestampMillis(b.createdAt) ?? 0) - (timestampMillis(a.createdAt) ?? 0));
+      const inventoryCategoryNames = new Map(categorySnapshot.docs.map((item) => [
+        item.id,
+        typeof item.get('name') === 'string' ? item.get('name') : '',
+      ]));
+      const inventoryLocationNames = new Map(locationSnapshot.docs.map((item) => [
+        item.id,
+        typeof item.get('name') === 'string' ? item.get('name') : '',
+      ]));
+      const companyUsers = userSnapshot.docs
+        .filter((item) => item.get('companyId') === companyId)
+        .map((item) => {
+          const user = item.data();
+          return {
+            uid: item.id,
+            name: typeof user.name === 'string' ? user.name : 'Usuario',
+            email: typeof user.email === 'string' ? user.email : '',
+            department: typeof user.department === 'string' ? user.department : '',
+            role: ['admin', 'agent', 'user'].includes(user.role) ? user.role : 'user',
+            active: user.active === true,
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+      const primaryAdmin = companyUsers.find((user) => user.role === 'admin' && user.active) ?? null;
+      const settings = settingsSnapshot.exists ? settingsSnapshot.data() : {};
+      const rawTeams = settings.ticketTeams && typeof settings.ticketTeams === 'object'
+        && !Array.isArray(settings.ticketTeams)
+        ? settings.ticketTeams
+        : {};
+      const companyUserIds = new Set(companyUsers.map((user) => user.uid));
+      const companyUserNames = new Map(companyUsers.map((user) => [user.uid, user.name]));
+      const companyTeamIds = new Set(Object.keys(rawTeams));
+      const notificationSnapshot = primaryAdmin
+        ? await services.db.collection(`users/${primaryAdmin.uid}/notifications`)
+          .where('companyId', '==', companyId)
+          .get()
+        : null;
+      const notificationEvents = new Set(['newTicket', 'newComment', 'assignment', 'statusChange', 'errorReport']);
+      const notifications = (notificationSnapshot?.docs ?? [])
+        .filter((item) => item.get('companyId') === companyId)
+        .map((item) => {
+          const notification = item.data();
+          return {
+            id: item.id,
+            eventType: notificationEvents.has(notification.eventType) ? notification.eventType : 'statusChange',
+            title: typeof notification.title === 'string' ? notification.title : 'Notificación',
+            message: typeof notification.message === 'string' ? notification.message : '',
+            read: notification.read === true,
+            createdAt: timestampMillis(notification.createdAt),
+          };
+        })
+        .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))
+        .slice(0, 30);
+      const ticketStatuses = Object.fromEntries([...validStatuses].map((status) => [status, 0]));
+      const normalizedTickets = companyTicketsData.map((ticket) => {
+        const status = validStatuses.has(ticket.status) ? ticket.status : 'abierto';
+        const priority = validPriorities.has(ticket.priority) ? ticket.priority : 'media';
+        ticketStatuses[status] += 1;
+        return {
+          id: ticket.id,
+          ticketNumber: typeof ticket.ticketNumber === 'number' ? ticket.ticketNumber : null,
+          title: typeof ticket.title === 'string' ? ticket.title : 'Solicitud sin asunto',
+          status,
+          priority,
+          createdBy: typeof ticket.createdBy === 'string' && companyUserIds.has(ticket.createdBy)
+            ? ticket.createdBy
+            : '',
+          createdByName: typeof ticket.createdBy === 'string'
+            ? companyUserNames.get(ticket.createdBy) ?? 'Usuario'
+            : 'Usuario',
+          assignedTo: typeof ticket.assignedTo === 'string' && companyUserIds.has(ticket.assignedTo)
+            ? ticket.assignedTo
+            : null,
+          assignedToIds: Array.isArray(ticket.assignedToIds)
+            ? ticket.assignedToIds.filter((uid) => typeof uid === 'string' && companyUserIds.has(uid))
+            : [],
+          assignedTeamIds: Array.isArray(ticket.assignedTeamIds)
+            ? ticket.assignedTeamIds.filter((teamId) => typeof teamId === 'string' && companyTeamIds.has(teamId))
+            : [],
+          category: typeof ticket.category === 'string' ? ticket.category : '',
+          createdAt: timestampMillis(ticket.createdAt),
+        };
+      });
+      const primaryAdminTeamIds = primaryAdmin
+        ? Object.entries(rawTeams).flatMap(([teamId, value]) => {
+          if (!value || typeof value !== 'object' || Array.isArray(value)
+            || !Array.isArray(value.memberIds) || !value.memberIds.includes(primaryAdmin.uid)) return [];
+          return [teamId];
+        })
+        : [];
+      const primaryAdminTickets = primaryAdmin
+        ? normalizedTickets.filter((ticket) => ticket.createdBy === primaryAdmin.uid
+          || ticket.assignedTo === primaryAdmin.uid
+          || ticket.assignedToIds.includes(primaryAdmin.uid)
+          || ticket.assignedTeamIds.some((teamId) => primaryAdminTeamIds.includes(teamId)))
+          .slice(0, 50)
+        : [];
+      const assetStatuses = new Set(['available', 'assigned', 'maintenance', 'repair', 'retired', 'lost']);
+      const companyAssets = assetSnapshot.docs.map((item) => {
+        const asset = item.data();
+        return {
+          id: item.id,
+          assetTag: typeof asset.assetTag === 'string' ? asset.assetTag : item.id,
+          name: typeof asset.name === 'string' ? asset.name : 'Equipo',
+          categoryName: typeof asset.categoryName === 'string' && asset.categoryName
+            ? asset.categoryName
+            : inventoryCategoryNames.get(asset.categoryId) ?? '',
+          manufacturer: typeof asset.manufacturer === 'string' ? asset.manufacturer : '',
+          model: typeof asset.model === 'string' ? asset.model : '',
+          status: assetStatuses.has(asset.status) ? asset.status : 'available',
+          assignedToName: typeof asset.assignedToName === 'string' ? asset.assignedToName : '',
+          locationName: typeof asset.locationName === 'string' && asset.locationName
+            ? asset.locationName
+            : inventoryLocationNames.get(asset.locationId) ?? '',
+          archived: Boolean(asset.archivedAt),
+          updatedAt: timestampMillis(asset.updatedAt),
+        };
+      }).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 100);
+      const validConditions = new Set(['new', 'good', 'fair', 'damaged']);
+      const companyContracts = contractSnapshot.docs.map((item) => {
+        const contract = item.data();
+        return {
+          id: item.id,
+          contractNumber: typeof contract.contractNumber === 'string' ? contract.contractNumber : item.id,
+          assetTag: typeof contract.assetTag === 'string' ? contract.assetTag : '',
+          assetName: typeof contract.assetName === 'string' ? contract.assetName : 'Equipo',
+          recipientName: typeof contract.recipientName === 'string' ? contract.recipientName : 'Usuario',
+          recipientDepartment: typeof contract.recipientDepartment === 'string' ? contract.recipientDepartment : '',
+          deliveredByName: typeof contract.deliveredByName === 'string' ? contract.deliveredByName : '',
+          condition: validConditions.has(contract.condition) ? contract.condition : 'good',
+          deliveredAt: timestampMillis(contract.deliveredAt),
+        };
+      }).sort((a, b) => (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0)).slice(0, 100);
+      const categoryMap = settings.ticketCategories && typeof settings.ticketCategories === 'object'
+        ? settings.ticketCategories
+        : {};
+      const ticketCategories = Object.entries(categoryMap).map(([name, rawTypes]) => ({
+        name,
+        types: rawTypes && typeof rawTypes === 'object' && !Array.isArray(rawTypes)
+          ? Object.entries(rawTypes).map(([typeName, rawIssues]) => ({
+            name: typeName,
+            issues: Array.isArray(rawIssues) ? rawIssues.filter((issue) => typeof issue === 'string') : [],
+          }))
+          : [],
+      }));
+      const ticketTeams = Object.entries(rawTeams).map(([id, rawTeam]) => {
+        const team = rawTeam && typeof rawTeam === 'object' ? rawTeam : {};
+        return {
+          id,
+          name: typeof team.name === 'string' ? team.name : id,
+          memberIds: Array.isArray(team.memberIds)
+            ? team.memberIds.filter((memberId) => typeof memberId === 'string' && companyUserIds.has(memberId))
+            : [],
+        };
+      });
+      const rawRouting = settings.ticketRouting && typeof settings.ticketRouting === 'object'
+        ? settings.ticketRouting
+        : {};
+      const companyTeamNames = new Map(ticketTeams.map((team) => [team.id, team.name]));
+      const ticketRouting = Object.entries(rawRouting).flatMap(([category, rawTypes]) => {
+        if (!rawTypes || typeof rawTypes !== 'object' || Array.isArray(rawTypes)) return [];
+        return Object.entries(rawTypes).flatMap(([type, rawIssues]) => {
+          if (!rawIssues || typeof rawIssues !== 'object' || Array.isArray(rawIssues)) return [];
+          return Object.entries(rawIssues).flatMap(([issue, rawRule]) => {
+            if (!rawRule || typeof rawRule !== 'object' || Array.isArray(rawRule)) return [];
+            const rule = rawRule;
+            const teamIds = Array.isArray(rule.teamIds) ? rule.teamIds : [];
+            const userIds = Array.isArray(rule.userIds) ? rule.userIds : [];
+            return [{
+              category,
+              type,
+              issue,
+              teamNames: teamIds
+                .filter((id) => typeof id === 'string' && companyTeamNames.has(id))
+                .map((id) => companyTeamNames.get(id) ?? 'Equipo'),
+              userNames: userIds
+                .filter((id) => typeof id === 'string' && companyUserNames.has(id))
+                .map((id) => companyUserNames.get(id) ?? 'Usuario'),
+            }];
+          });
+        });
+      });
+      const rawDepartments = Array.isArray(settings.departments) ? settings.departments : [];
+      const errorReports = errorReportSnapshot.docs
+        .filter((item) => item.get('companyId') === companyId)
+        .sort((a, b) => (timestampMillis(b.get('createdAt')) ?? 0) - (timestampMillis(a.get('createdAt')) ?? 0))
+        .slice(0, 20)
+        .map((item) => {
+          const report = item.data();
+          return {
+            id: item.id,
+            title: typeof report.description === 'string'
+              ? report.description.slice(0, 180)
+              : 'Reporte sin descripción',
+            status: typeof report.reviewStatus === 'string' ? report.reviewStatus : 'pending',
+            createdAt: timestampMillis(report.createdAt),
+          };
+        });
+      const activeUsers = companyUsers.filter((user) => user.active).length;
+      const assignedAssets = assetSnapshot.docs.filter((item) => item.get('status') === 'assigned').length;
       return response.status(200).json({
         panel: {
           companyId,
           companyName: typeof company.name === 'string' ? company.name : companyId,
           status: responseStatus(company),
+          createdAt: timestampMillis(company.createdAt),
+          primaryAdmin,
           metrics: {
-            tickets: ticketCount.data().count,
-            openTickets: openTicketCount.data().count,
-            activeUsers: activeUserCount.data().count,
-            assets: assetCount.data().count,
-            assignedAssets: assignedAssetCount.data().count,
-            contracts: contractCount.data().count,
+            tickets: normalizedTickets.length,
+            openTickets: ticketStatuses.abierto + ticketStatuses.progreso + ticketStatuses.revision,
+            activeUsers,
+            assets: assetSnapshot.size,
+            assignedAssets,
+            contracts: contractSnapshot.size,
+            errorReports: errorReportSnapshot.size,
           },
-          recentTickets: recentTickets.docs.map((item) => {
-            const ticket = item.data();
-            return {
-              id: item.id,
-              ticketNumber: typeof ticket.ticketNumber === 'number' ? ticket.ticketNumber : null,
-              title: typeof ticket.title === 'string' ? ticket.title : 'Solicitud sin asunto',
-              status: validStatuses.has(ticket.status) ? ticket.status : 'abierto',
-              priority: validPriorities.has(ticket.priority) ? ticket.priority : 'media',
-              createdByName: typeof ticket.createdByName === 'string' ? ticket.createdByName : 'Usuario',
-              createdAt: timestampMillis(ticket.createdAt),
-            };
-          }),
+          ticketStatuses,
+          tickets: normalizedTickets.slice(0, 50),
+          myTickets: primaryAdminTickets,
+          users: companyUsers,
+          settings: {
+            ticketCategories,
+            ticketTeams,
+            ticketRouting,
+            departments: rawDepartments.filter((item) => typeof item === 'string'),
+            notificationSettings: notificationSettingsSnapshot.exists
+              ? notificationSettingsSnapshot.get('settings') ?? null
+              : null,
+          },
+          assets: companyAssets,
+          contracts: companyContracts,
+          notifications,
+          errorReports,
         },
       });
     }

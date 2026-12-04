@@ -17,6 +17,15 @@ const panel = {
   companyId: '1234',
   companyName: 'Empresa Ejemplo',
   status: 'active',
+  createdAt: Date.parse('2026-01-01T10:00:00Z'),
+  primaryAdmin: {
+    uid: 'user-1',
+    name: 'Usuario Ejemplo',
+    email: 'admin@example.com',
+    department: 'Operaciones',
+    role: 'admin',
+    active: true,
+  },
   metrics: {
     tickets: 12,
     openTickets: 4,
@@ -24,16 +33,56 @@ const panel = {
     assets: 9,
     assignedAssets: 6,
     contracts: 5,
+    errorReports: 1,
   },
-  recentTickets: [{
+  ticketStatuses: { abierto: 4, progreso: 0, revision: 0, resuelto: 8, anulado: 0 },
+  tickets: [{
     id: 'ticket-1',
     ticketNumber: 23,
     title: 'No funciona <impresora>',
     status: 'abierto',
     priority: 'alta',
+    createdBy: 'user-1',
     createdByName: 'Usuario Ejemplo',
+    assignedTo: null,
+    assignedToIds: [],
+    assignedTeamIds: [],
+    category: 'Hardware',
     createdAt: Date.parse('2026-12-01T10:00:00Z'),
   }],
+  myTickets: [{
+    id: 'ticket-1',
+    ticketNumber: 23,
+    title: 'No funciona <impresora>',
+    status: 'abierto',
+    priority: 'alta',
+    createdBy: 'user-1',
+    createdByName: 'Usuario Ejemplo',
+    assignedTo: null,
+    assignedToIds: [],
+    assignedTeamIds: [],
+    category: 'Hardware',
+    createdAt: Date.parse('2026-12-01T10:00:00Z'),
+  }],
+  users: [{
+    uid: 'user-1',
+    name: 'Usuario Ejemplo',
+    email: 'admin@example.com',
+    department: 'Operaciones',
+    role: 'admin',
+    active: true,
+  }],
+  settings: {
+    ticketCategories: [],
+    ticketTeams: [],
+    ticketRouting: [],
+    departments: [],
+    notificationSettings: null,
+  },
+  assets: [],
+  contracts: [],
+  notifications: [],
+  errorReports: [],
 };
 
 test('company management offers a panel preview for each listed company', () => {
@@ -48,26 +97,44 @@ test('company management offers a panel preview for each listed company', () => 
 });
 
 test('company panel route preserves the selected company ID from the hash', () => {
-  const hash = `${router.routeHref('company-panel')}?company=1234`;
+  const hash = router.companyPanelHref('1234', 'users');
 
   assert.equal(router.routeFromHash(hash), 'company-panel');
   assert.equal(router.companyIdFromHash(hash), '1234');
+  assert.equal(router.companyPanelModuleFromHash(hash), 'users');
+  assert.equal(router.companyPanelHref(router.companyIdFromHash(hash), router.companyPanelModuleFromHash(hash)), hash);
   assert.equal(router.routeHref('companies'), '#/platform/companies');
 });
 
 test('company panel preview clearly identifies tenant and return path in read-only mode', () => {
-  const markup = renderCompanyPanelPreview(panel, '1234', false, '');
+  const markup = renderCompanyPanelPreview(panel, '1234', 'overview', false, '', 'Plataforma');
 
-  assert.match(markup, /Estás dentro de la vista de Empresa Ejemplo/);
+  assert.match(markup, /Estás viendo los módulos de Empresa Ejemplo/);
   assert.match(markup, /MODO DE INSPECCIÓN · SOLO LECTURA/);
   assert.match(markup, /Volver al panel global/);
+  assert.match(markup, /Todos los tickets/);
+  assert.match(markup, /Usuarios/);
+  assert.match(markup, /Inventario/);
+  assert.match(markup, /Contratos de equipos/);
   assert.match(markup, /Tickets activos<\/span><strong>4<\/strong>/);
+  assert.match(markup, /Código de empresa<\/span><strong>1234<\/strong>/);
   assert.match(markup, /No funciona &lt;impresora&gt;/);
   assert.doesNotMatch(markup, /No funciona <impresora>/);
+  assert.doesNotMatch(markup, /Buscar solicitudes/);
+  assert.doesNotMatch(markup, /data-action="(?!signout)/);
+});
+
+test('company modules render only the selected tenant snapshot and remain read-only', () => {
+  const markup = renderCompanyPanelPreview(panel, '1234', 'users', false, '', 'Plataforma');
+
+  assert.match(markup, /Usuarios/);
+  assert.match(markup, /admin@example\.com/);
+  assert.match(markup, /Datos aislados de esta empresa/);
+  assert.doesNotMatch(markup, /Preparar entrega|Invitar usuario|Nueva solicitud/);
 });
 
 test('company panel preview displays load failures without hiding the global return button', () => {
-  const markup = renderCompanyPanelPreview(null, '1234', false, 'Sin permiso.');
+  const markup = renderCompanyPanelPreview(null, '1234', 'overview', false, 'Sin permiso.', 'Plataforma');
 
   assert.match(markup, /No se pudo cargar el panel\. Sin permiso\./);
   assert.match(markup, /Volver al panel global/);
