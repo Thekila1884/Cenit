@@ -39,6 +39,7 @@ import { escapeHtml } from './modules/escape-html';
 import { renderHomeView } from './modules/home-view';
 import { renderCompanies } from './modules/companies-view';
 import { renderNotifications } from './modules/notifications-view';
+import { getConsoleErrorSnapshot, installConsoleErrorCapture } from './modules/console-error-capture';
 import {
   buildReportsCsv,
   renderErrorReportDialog,
@@ -162,6 +163,8 @@ import {
 const root = document.querySelector<HTMLDivElement>('#app');
 if (!root) throw new Error('No se encontró el contenedor principal.');
 
+installConsoleErrorCapture();
+
 const PLATFORM_COMPANY_ID = '2391046346';
 
 function defaultTicketCategoryOptions(): TicketCategoryOption[] {
@@ -182,6 +185,7 @@ let reports: ErrorReport[] = [];
 let reportsLoadError = '';
 let errorReportsView: ErrorReportsView = 'companies';
 let errorReportsCompanyFilter = '';
+let pendingErrorReportId = '';
 let companies: CompanySummary[] = [];
 let companiesLoadError = '';
 let companyNotificationSettings: CompanyNotificationSettings = defaultCompanyNotificationSettings();
@@ -1158,6 +1162,18 @@ async function renderCurrentRoute() {
     }
   }
   renderApp();
+  if (activeView === 'error-reports' && pendingErrorReportId) {
+    const reportCard = [...root!.querySelectorAll<HTMLElement>('[data-report-id]')]
+      .find((card) => card.dataset.reportId === pendingErrorReportId);
+    if (reportCard) {
+      pendingErrorReportId = '';
+      reportCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      reportCard.focus({ preventScroll: true });
+    } else if (!reportsLoadError) {
+      pendingErrorReportId = '';
+      showToast('No se encontró el reporte asociado a esta notificación.');
+    }
+  }
   if (activeView === 'inventory' && pendingInventoryAssetId) {
     const asset = inventoryAssets.find((item) => item.id === pendingInventoryAssetId);
     if (asset) {
@@ -1476,6 +1492,7 @@ function renderErrorReport() {
     companyId,
     Boolean(profile),
     Boolean(supabaseStorage && supabaseStorageBucket),
+    getConsoleErrorSnapshot(),
   );
   dialog.showModal();
 }
@@ -1689,9 +1706,18 @@ async function cancelMfaChallenge() {
 
 async function handleErrorReport(form: HTMLFormElement) {
   const data = new FormData(form);
-  const description = String(data.get('description') ?? '').trim();
-  if (!description) return;
+  const userDescription = String(data.get('description') ?? '').trim();
+  if (!userDescription) return;
   if (String(data.get('website') ?? '').trim()) return showToast('No se pudo procesar el reporte.');
+  const consoleErrors = String(data.get('consoleErrors') ?? '').trim();
+  const includeConsoleErrors = data.get('includeConsoleErrors') === 'on' && Boolean(consoleErrors);
+  const consoleSection = '\n\nErrores de consola:\n';
+  if (includeConsoleErrors && userDescription.length + consoleSection.length >= 2000) {
+    return showToast('Acorta la descripción para incluir los errores técnicos detectados.');
+  }
+  const description = includeConsoleErrors
+    ? `${userDescription}${consoleSection}${consoleErrors.slice(0, 2000 - userDescription.length - consoleSection.length)}`
+    : userDescription;
   const files = Array.from(form.querySelector<HTMLInputElement>('[name="errorReportAttachments"]')?.files ?? []);
   const companyId = String(data.get('companyId') ?? '').trim();
   const validationError = validateErrorReportImages(files);
@@ -3520,6 +3546,25 @@ root.addEventListener('click', async (event) => {
     }
   } else if (action === 'report-error') {
     renderErrorReport();
+  } else if (action === 'view-notification') {
+    const notification = userNotifications.find((item) => item.id === button.dataset.id);
+    if (!notification) return showToast('No se pudo identificar la notificación.');
+    if (notification.eventType === 'errorReport') {
+      if (!isAdmin()) return showToast('No tienes permiso para consultar reportes de errores.');
+      pendingErrorReportId = notification.relatedRecordId;
+      errorReportsView = 'all';
+      errorReportsCompanyFilter = '';
+      await markNotificationRead(notification.id);
+      if (routeFromHash(window.location.hash) === 'error-reports') await renderCurrentRoute();
+      else window.location.hash = routeHref('error-reports');
+    } else {
+      await markNotificationRead(notification.id);
+      try {
+        await renderTicketDetail(notification.relatedRecordId);
+      } catch (error) {
+        showToast(errorText(error));
+      }
+    }
   } else if (action === 'send-admin-verification') {
     await handleAdminMfaEmailSend();
   } else if (action === 'check-admin-verification') {

@@ -22,7 +22,9 @@ export function renderErrorReportDialog(
   companyId: string,
   companyIdReadOnly = false,
   attachmentsAvailable = true,
+  consoleErrors: string[] = [],
 ) {
+  const consoleErrorsValue = consoleErrors.join('\n');
   return `
     <form id="error-report-form" class="dialog-content">
       <div class="dialog-heading"><div><p class="eyebrow">AYÚDANOS A MEJORAR</p><h2>Reportar un error</h2></div><button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button></div>
@@ -30,6 +32,13 @@ export function renderErrorReportDialog(
       <label>ID de empresa<input name="companyId" inputmode="numeric" pattern="([0-9]{4}|[0-9]{10})" maxlength="10" value="${escapeHtml(companyId)}" ${companyIdReadOnly ? 'readonly' : ''} required></label>
       <label>Correo de contacto (opcional)<input name="email" type="email" maxlength="254" value="${escapeHtml(email)}" autocomplete="email"></label>
       <label>¿Qué ocurrió?<textarea name="description" rows="6" maxlength="2000" required placeholder="Describe qué estabas haciendo y qué error apareció."></textarea></label>
+      ${consoleErrors.length ? `<details class="error-report-console-log" open>
+        <summary>Se detectaron errores de consola (${consoleErrors.length})</summary>
+        <pre>${escapeHtml(consoleErrorsValue)}</pre>
+        <label><input name="includeConsoleErrors" type="checkbox" checked> Incluir estos errores técnicos en el reporte</label>
+        <small>Revisa el contenido antes de enviarlo. Credenciales y tokens detectados se ocultan.</small>
+      </details>` : ''}
+      <input type="hidden" name="consoleErrors" value="${escapeHtml(consoleErrorsValue)}">
       <label class="inventory-file-picker ${attachmentsAvailable ? '' : 'inventory-file-picker-disabled'}"><span aria-hidden="true">＋</span><span>Adjuntar imágenes</span><input name="errorReportAttachments" type="file" multiple accept="${ERROR_REPORT_IMAGE_ACCEPT}" ${attachmentsAvailable ? '' : 'disabled'} aria-label="Adjuntar imágenes al reporte"></label>
       <div class="selected-attachments" data-error-report-image-preview aria-live="polite"></div>
       <small class="muted">${attachmentsAvailable ? `Hasta ${MAX_ERROR_REPORT_ATTACHMENTS} imágenes JPG, PNG, GIF o WEBP; máximo 20 MB cada una.` : 'Adjuntos no configurados en este proyecto.'}</small>
@@ -73,7 +82,7 @@ export function renderErrorReports(
     const actionLabel = report.reviewStatus === 'reviewed' ? 'Reabrir' : 'Marcar revisado';
     const companyLabel = report.companyName || `Empresa ${report.companyId}`;
     return `
-      <article class="report-card">
+      <article class="report-card" data-report-id="${escapeHtml(report.id)}" tabindex="-1">
         <div class="report-heading">
           <div><strong>${escapeHtml(report.reporterEmail || 'Reporte anónimo')}</strong><time>${escapeHtml(formatDate(report))}</time></div>
           <div class="report-badges">${showCompany ? `<span class="badge report-company-badge">${escapeHtml(companyLabel)}</span>` : ''}<span class="badge ${emailClass}">${emailLabel}</span><span class="badge ${reviewClass}">${reviewLabel}</span></div>

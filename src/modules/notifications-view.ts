@@ -26,7 +26,10 @@ export function renderNotifications(
             <small>Referencia: ${escapeHtml(notification.relatedRecordId)}</small>
             <time>${escapeHtml(formatDate(notification))}</time>
           </div>
-          ${notification.read ? '<span class="badge status-resuelto">Leída</span>' : `<button class="button secondary compact-button" type="button" data-action="mark-notification-read" data-id="${escapeHtml(notification.id)}">Marcar leída</button>`}
+          <div class="notification-card-actions">
+            <button class="button secondary compact-button" type="button" data-action="view-notification" data-id="${escapeHtml(notification.id)}">Ver</button>
+            ${notification.read ? '<span class="badge status-resuelto">Leída</span>' : `<button class="button secondary compact-button" type="button" data-action="mark-notification-read" data-id="${escapeHtml(notification.id)}">Marcar leída</button>`}
+          </div>
         </article>`).join('')}
     </section>`;
 }
