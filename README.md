@@ -87,7 +87,7 @@ Desde **Empresas**, esa cuenta puede crear una empresa y enviar una invitación 
 
 ## Invitaciones
 
-Desde **Usuarios**, un administrador puede invitar personas únicamente a su propia empresa. La ruta de Vercel valida el token de Firebase, rol y `companyId`, crea la cuenta y envía la invitación mediante Resend. El correo incluye un enlace de Firebase para configurar la contraseña, el ID de empresa y el acceso al login; el enlace no se muestra en la interfaz del administrador.
+Desde **Configuración → Usuarios**, un administrador puede filtrar el directorio por nombre, correo, estado, rol o departamento; reactivar cuentas inactivas y descargar el histórico de la empresa en CSV, incluida la última conexión registrada por Firebase Authentication. También puede invitar personas únicamente a su propia empresa. Las rutas de Vercel validan el token de Firebase, rol y `companyId`; la invitación crea la cuenta y envía el correo mediante Resend. El archivo de histórico incluye estado, fechas de creación, última desactivación, reactivación y conexión.
 
 En **Configuración → Departamentos**, los administradores definen el catálogo de su empresa con un campo independiente para cada departamento. Ese catálogo se usa al invitar usuarios y al editar el departamento de usuarios activos. Las asignaciones actuales se conservan aunque se retire un nombre del catálogo; un valor anterior se puede mantener o cambiar, pero solo los departamentos configurados se pueden asignar de nuevo.
 
@@ -95,7 +95,7 @@ Los administradores también pueden eliminar el acceso de usuarios de su empresa
 
 ## Reportar errores
 
-El botón **Reportar error** está disponible en el inicio de sesión y dentro del sistema. Una ruta de Vercel valida la empresa y, si hay sesión, el token; guarda el reporte con su `companyId` y envía el correo con Resend a `soporte@vendedores.site`. Si la empresa configuró destinatarios, también envía sus avisos de error por los canales seleccionados. Los administradores solo pueden revisar reportes de su propia empresa. No se envían contraseñas.
+El botón **Reportar error** está disponible en el inicio de sesión y en el encabezado del sistema. El formulario permite adjuntar hasta cinco imágenes JPG, PNG, GIF o WEBP (20 MB por imagen); se guardan en Supabase Storage y quedan disponibles en el registro del reporte. Una ruta de Vercel valida la empresa y, si hay sesión, el token; guarda el reporte con su `companyId` y envía el correo con Resend a `soporte@vendedores.site`. Si la empresa configuró destinatarios, también envía sus avisos de error por los canales seleccionados. Los administradores solo pueden revisar reportes de su propia empresa. No se envían contraseñas.
 
 En cada plan, **Contactar con ventas** abre un formulario con el plan seleccionado. Nombre y correo son obligatorios; empresa, teléfono y mensaje son opcionales. La solicitud se envía a `soporte@vendedores.site` desde una ruta de Vercel mediante Resend y no realiza cobros ni crea una compra automáticamente.
 

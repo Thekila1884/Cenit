@@ -12,11 +12,13 @@ const routeNames = [
   'invite-user',
   'platform-companies',
   'platform-error-reports',
+  'reactivate-user',
   'send-error-report',
   'send-platform-notification',
   'sync-user-profile',
   'ticket-attachments',
   'update-user-department',
+  'users-history',
 ];
 
 test('dispatches each existing API URL to its code handler', () => {

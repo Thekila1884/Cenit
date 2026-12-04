@@ -77,6 +77,8 @@ export default async function handler(request, response) {
         active: false,
         deletedAt: FieldValue.serverTimestamp(),
         deletedBy: actor.uid,
+        lastDeactivatedAt: FieldValue.serverTimestamp(),
+        lastDeactivatedBy: actor.uid,
       });
       transaction.create(auditRef, createAuditLogEntry(FieldValue, {
         actorUid: actor.uid,

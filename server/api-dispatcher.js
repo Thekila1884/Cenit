@@ -6,11 +6,13 @@ import inventoryAttachments from './routes/inventory-attachments.js';
 import inviteUser from './routes/invite-user.js';
 import platformCompanies from './routes/platform-companies.js';
 import platformErrorReports from './routes/platform-error-reports.js';
+import reactivateUser from './routes/reactivate-user.js';
 import sendErrorReport from './routes/send-error-report.js';
 import sendPlatformNotification from './routes/send-platform-notification.js';
 import syncUserProfile from './routes/sync-user-profile.js';
 import ticketAttachments from './routes/ticket-attachments.js';
 import updateUserDepartment from './routes/update-user-department.js';
+import usersHistory from './routes/users-history.js';
 
 const routeHandlers = new Map([
   ['admin-mfa', adminMfa],
@@ -21,11 +23,13 @@ const routeHandlers = new Map([
   ['invite-user', inviteUser],
   ['platform-companies', platformCompanies],
   ['platform-error-reports', platformErrorReports],
+  ['reactivate-user', reactivateUser],
   ['send-error-report', sendErrorReport],
   ['send-platform-notification', sendPlatformNotification],
   ['sync-user-profile', syncUserProfile],
   ['ticket-attachments', ticketAttachments],
   ['update-user-department', updateUserDepartment],
+  ['users-history', usersHistory],
 ]);
 
 export function getApiHandler(requestUrl) {

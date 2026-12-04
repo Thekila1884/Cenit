@@ -9,10 +9,20 @@ import {
   type UserProfile,
 } from '../types';
 import { ticketAssigneeIds, ticketAssignedTeamIds } from './ticket-flow';
-import { ERROR_REPORT_ATTACHMENT_ACCEPT, MAX_ERROR_REPORT_ATTACHMENTS } from './error-report-attachments';
+import {
+  ERROR_REPORT_ATTACHMENT_ACCEPT,
+  ERROR_REPORT_IMAGE_ACCEPT,
+  MAX_ERROR_REPORT_ATTACHMENTS,
+} from './error-report-attachments';
 import { formatAttachmentSize } from './ticket-attachments';
 
-export function renderErrorReportDialog(email: string, route: string, companyId: string, companyIdReadOnly = false) {
+export function renderErrorReportDialog(
+  email: string,
+  route: string,
+  companyId: string,
+  companyIdReadOnly = false,
+  attachmentsAvailable = true,
+) {
   return `
     <form id="error-report-form" class="dialog-content">
       <div class="dialog-heading"><div><p class="eyebrow">AYÚDANOS A MEJORAR</p><h2>Reportar un error</h2></div><button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button></div>
@@ -20,6 +30,9 @@ export function renderErrorReportDialog(email: string, route: string, companyId:
       <label>ID de empresa<input name="companyId" inputmode="numeric" pattern="([0-9]{4}|[0-9]{10})" maxlength="10" value="${escapeHtml(companyId)}" ${companyIdReadOnly ? 'readonly' : ''} required></label>
       <label>Correo de contacto (opcional)<input name="email" type="email" maxlength="254" value="${escapeHtml(email)}" autocomplete="email"></label>
       <label>¿Qué ocurrió?<textarea name="description" rows="6" maxlength="2000" required placeholder="Describe qué estabas haciendo y qué error apareció."></textarea></label>
+      <label class="inventory-file-picker ${attachmentsAvailable ? '' : 'inventory-file-picker-disabled'}"><span aria-hidden="true">＋</span><span>Adjuntar imágenes</span><input name="errorReportAttachments" type="file" multiple accept="${ERROR_REPORT_IMAGE_ACCEPT}" ${attachmentsAvailable ? '' : 'disabled'} aria-label="Adjuntar imágenes al reporte"></label>
+      <div class="selected-attachments" data-error-report-image-preview aria-live="polite"></div>
+      <small class="muted">${attachmentsAvailable ? `Hasta ${MAX_ERROR_REPORT_ATTACHMENTS} imágenes JPG, PNG, GIF o WEBP; máximo 20 MB cada una.` : 'Adjuntos no configurados en este proyecto.'}</small>
       <label class="honeypot-field" aria-hidden="true">Sitio web<input name="website" tabindex="-1" autocomplete="off"></label>
       <input type="hidden" name="route" value="${escapeHtml(route)}">
       <div class="dialog-actions"><button class="button secondary" type="button" data-action="close-modal">Cancelar</button><button class="button primary" type="submit">Enviar reporte</button></div>

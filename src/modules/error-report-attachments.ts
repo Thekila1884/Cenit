@@ -9,6 +9,8 @@ import {
 export const MAX_ERROR_REPORT_ATTACHMENTS = MAX_TICKET_ATTACHMENTS;
 export const MAX_ERROR_REPORT_ATTACHMENT_SIZE = MAX_TICKET_ATTACHMENT_SIZE;
 export const ERROR_REPORT_ATTACHMENT_ACCEPT = TICKET_ATTACHMENT_ACCEPT;
+export const ERROR_REPORT_IMAGE_ACCEPT = 'image/jpeg,image/png,image/gif,image/webp';
+const ERROR_REPORT_IMAGE_CONTENT_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 
 export function validateErrorReportAttachments(files: File[], existingCount = 0): string | null {
   if (existingCount + files.length > MAX_ERROR_REPORT_ATTACHMENTS) {
@@ -26,6 +28,14 @@ export function validateErrorReportAttachments(files: File[], existingCount = 0)
     }
   }
   return null;
+}
+
+export function validateErrorReportImages(files: File[]): string | null {
+  const attachmentError = validateErrorReportAttachments(files);
+  if (attachmentError) return attachmentError;
+  return files.some((file) => !ERROR_REPORT_IMAGE_CONTENT_TYPES.has(ticketAttachmentContentType(file) ?? ''))
+    ? 'Adjunta solo imágenes JPG, PNG, GIF o WEBP.'
+    : null;
 }
 
 export function errorReportAttachmentPath(

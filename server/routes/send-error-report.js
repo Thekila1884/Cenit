@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { sendSupportEmail } from '../resend.js';
 import { notifyCompanyRecipients } from '../company-notifications.js';
 import { getFirebaseAdmin } from '../firebase-admin.js';
@@ -46,6 +47,9 @@ export default async function handler(request, response) {
     const companyName = typeof companySnapshot.get('name') === 'string'
       ? companySnapshot.get('name')
       : companyId;
+    const attachmentUploadToken = !reporter && data.attachmentsRequested === true
+      ? randomBytes(32).toString('hex')
+      : undefined;
 
     const reportRef = db.collection('errorReports').doc();
     await reportRef.set({
@@ -57,6 +61,10 @@ export default async function handler(request, response) {
       createdAt: FieldValue.serverTimestamp(),
       emailStatus: 'sending',
       reviewStatus: 'pending',
+      ...(attachmentUploadToken ? {
+        attachmentUploadTokenHash: createHash('sha256').update(attachmentUploadToken).digest('hex'),
+        attachmentUploadExpiresAt: Date.now() + 30 * 60 * 1000,
+      } : {}),
     });
 
     let sent = false;
@@ -123,6 +131,7 @@ export default async function handler(request, response) {
       sent,
       notificationsSent,
       reportId: reportRef.id,
+      ...(attachmentUploadToken ? { uploadToken: attachmentUploadToken } : {}),
       ...(sent ? {} : { message: 'El reporte se guardó, pero no se pudo enviar el correo.' }),
     });
   } catch (error) {

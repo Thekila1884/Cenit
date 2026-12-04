@@ -400,6 +400,11 @@ h3 { font-size: 16px; }
 .search input { width: 100%; border: 0; outline: 0; color: var(--ink); background: transparent; font-size: 13px; }
 .toolbar select, .detail-grid select, .form-stack input, .dialog-content input, .dialog-content select, .dialog-content textarea, .detail-grid select { min-height: 41px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: white; }
 .toolbar select { font-size: 13px; }
+.users-toolbar { flex-wrap: wrap; }
+.users-toolbar .search { min-width: 220px; }
+.users-toolbar select { max-width: 185px; }
+.users-table-wrap { overflow-x: auto; }
+.users-table-wrap table { min-width: 1120px; }
 .result-count { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .ticket-list, .table-wrap { overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: white; }
 .ticket-row { display: grid; width: 100%; grid-template-columns: 105px minmax(180px, 1fr) 120px 90px 125px; align-items: center; gap: 16px; padding: 15px 18px; border: 0; border-bottom: 1px solid #edf0ef; color: var(--ink); background: white; text-align: left; }

@@ -94,6 +94,7 @@ import {
   errorReportAttachmentPath,
   isErrorReportAttachment,
   validateErrorReportAttachments,
+  validateErrorReportImages,
 } from './modules/error-report-attachments';
 import {
   isSupportUser,
@@ -116,10 +117,13 @@ import {
 } from './modules/ticket-settings';
 import { departmentsFromForm, parseDepartments } from './modules/department-settings';
 import {
+  buildUsersHistoryCsv,
+  filterUsers,
   renderInviteConfirmation as renderInviteConfirmationView,
   renderInviteDialog,
   renderUserDepartmentDialog as renderUserDepartmentDialogView,
   renderUsersTable,
+  type UserListFilters,
 } from './modules/users-view';
 import {
   DEFAULT_TICKET_CATEGORIES,
@@ -164,6 +168,8 @@ let pendingTotpSecret: string | null = null;
 let profile: UserProfile | null = null;
 let tickets: Ticket[] = [];
 let users: UserProfile[] = [];
+let usersHistoryLoadError = '';
+let userFilters: UserListFilters = { search: '', status: 'all', role: '', department: '' };
 let reports: ErrorReport[] = [];
 let reportsLoadError = '';
 let errorReportsView: ErrorReportsView = 'companies';
@@ -450,14 +456,13 @@ async function postInventoryAttachmentApi(payload: Record<string, unknown>): Pro
 }
 
 async function postErrorReportAttachmentApi(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
-  if (!currentUser) throw new Error('Inicia sesión para continuar.');
   let response: Response;
   try {
     response = await fetch('/api/error-report-attachments', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${await currentUser.getIdToken()}`,
+        ...(currentUser ? { Authorization: `Bearer ${await currentUser.getIdToken()}` } : {}),
       },
       body: JSON.stringify(payload),
     });
@@ -718,6 +723,50 @@ async function loadUsers() {
   if (!isStaff() || !profile) return;
   const result = await getDocs(query(collection(db, 'users'), where('companyId', '==', profile.companyId)));
   users = result.docs.map((snapshot) => snapshot.data() as UserProfile);
+  usersHistoryLoadError = '';
+  if (!isAdmin() || !currentUser) return;
+
+  try {
+    const historyResult = await postVercelApi(
+      '/api/users-history',
+      {},
+      await currentUser.getIdToken(),
+    );
+    if (!Array.isArray(historyResult.users)) {
+      throw new Error('El servicio devolvió un histórico de usuarios no válido.');
+    }
+    users = historyResult.users.map((entry): UserProfile => {
+      if (!isRecord(entry)
+        || typeof entry.uid !== 'string'
+        || typeof entry.name !== 'string'
+        || typeof entry.email !== 'string'
+        || entry.companyId !== profile!.companyId
+        || typeof entry.department !== 'string'
+        || (entry.role !== 'admin' && entry.role !== 'agent' && entry.role !== 'user')
+        || typeof entry.active !== 'boolean'
+        || (entry.lastSignInAt !== null && typeof entry.lastSignInAt !== 'string')) {
+        throw new Error('El servicio devolvió un perfil de usuario no válido.');
+      }
+      return {
+        uid: entry.uid,
+        name: entry.name,
+        email: entry.email,
+        companyId: entry.companyId,
+        department: entry.department,
+        role: entry.role,
+        active: entry.active,
+        createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : null,
+        deletedAt: typeof entry.deletedAt === 'string' ? entry.deletedAt : null,
+        deletedBy: typeof entry.deletedBy === 'string' ? entry.deletedBy : '',
+        lastDeactivatedAt: typeof entry.lastDeactivatedAt === 'string' ? entry.lastDeactivatedAt : null,
+        lastDeactivatedBy: typeof entry.lastDeactivatedBy === 'string' ? entry.lastDeactivatedBy : '',
+        lastReactivatedAt: typeof entry.lastReactivatedAt === 'string' ? entry.lastReactivatedAt : null,
+        lastSignInAt: typeof entry.lastSignInAt === 'string' ? entry.lastSignInAt : null,
+      };
+    });
+  } catch (error) {
+    usersHistoryLoadError = errorText(error);
+  }
 }
 
 function stopInventoryListeners() {
@@ -963,7 +1012,7 @@ function renderApp() {
     : activeView === 'inventory'
       ? 'Consulta equipos, responsables, ubicaciones y mantenimiento.'
     : activeView === 'users'
-      ? 'Invita personas y revisa sus roles dentro de tu empresa.'
+      ? 'Filtra usuarios, administra su acceso y consulta la última conexión.'
       : activeView === 'tickets'
         ? 'Solicitudes de toda la organización.'
         : 'Tus solicitudes y su avance.';
@@ -994,12 +1043,11 @@ function renderApp() {
         </div>
       </aside>
       <main class="workspace">
-        <header class="topbar"><span class="breadcrumbs">Cenit <span>/</span> ${pageTitle}</span><div class="topbar-actions">${isAdmin() ? '' : '<button class="button secondary" type="button" data-action="report-error">Reportar error</button>'}<span class="online"><i></i> Conectado</span></div></header>
+        <header class="topbar"><span class="breadcrumbs">Cenit <span>/</span> ${pageTitle}</span><div class="topbar-actions"><button class="button secondary" type="button" data-action="report-error">Reportar error</button><span class="online"><i></i> Conectado</span></div></header>
         <section class="page-content">
           ${activeView === 'reports' || activeView === 'error-reports' ? `
             <div class="page-heading">
               <div><p class="eyebrow">INFORMACIÓN</p><h1>Información</h1><p class="muted">${pageDescription}</p></div>
-              <button class="button secondary" type="button" data-action="report-error">Reportar error</button>
             </div>
             <nav class="information-tabs" aria-label="Información de Cenit">
               <a class="information-tab ${activeView === 'reports' ? 'selected' : ''}" href="${routeHref('reports')}">Resumen de operación</a>
@@ -1008,6 +1056,7 @@ function renderApp() {
             ${activeView === 'users' ? '<button class="button primary" data-action="invite"><span>＋</span> Invitar usuario</button>' : activeView === 'settings' ? '' : '<button class="button primary" data-action="new-ticket"><span>＋</span> Nueva solicitud</button>'}
           </div>`}
           ${activeView === 'users' ? `<p class="notice">Empresa: <strong>${escapeHtml(companyName)}</strong> · Código ${escapeHtml(profile.companyId)}</p>` : ''}
+          ${activeView === 'users' && usersHistoryLoadError ? `<div class="notice error" role="alert">No se pudo cargar la última conexión de algunos usuarios: ${escapeHtml(usersHistoryLoadError)}. La lista sigue disponible; vuelve a cargar para intentarlo de nuevo.</div>` : ''}
           ${ticketSettingsError && activeView !== 'settings' ? `<div class="notice error" role="alert">No se pudo cargar la configuración de tickets: ${escapeHtml(ticketSettingsError)}</div>` : ''}
           ${activeView === 'companies' ? renderCompanies(companies, companiesLoadError, currentUser?.email ?? '')
             : activeView === 'inventory' ? renderInventoryPage(
@@ -1040,7 +1089,7 @@ function renderApp() {
                 dateStyle: 'medium',
                 timeStyle: 'short',
               }) ?? 'Recibido recientemente')
-            : activeView === 'users' ? renderUsersTable(users, roleName, currentUser?.uid ?? '', isAdmin()) : activeView === 'reports'
+            : activeView === 'users' ? renderUsersTable(users, roleName, currentUser?.uid ?? '', isAdmin(), userFilters) : activeView === 'reports'
             ? renderSystemReports(tickets, users, ticketTeams) : activeView === 'error-reports'
             ? reportsLoadError
               ? `<div class="notice error" role="alert">${escapeHtml(reportsLoadError)}</div>`
@@ -1346,7 +1395,13 @@ function renderErrorReport() {
   const companyId = profile?.companyId
     ?? root!.querySelector<HTMLInputElement>('#login-form [name="companyId"]')?.value.trim()
     ?? '';
-  dialog.innerHTML = renderErrorReportDialog(email, window.location.hash.slice(0, 120), companyId, Boolean(profile));
+  dialog.innerHTML = renderErrorReportDialog(
+    email,
+    window.location.hash.slice(0, 120),
+    companyId,
+    Boolean(profile),
+    Boolean(supabaseStorage && supabaseStorageBucket),
+  );
   dialog.showModal();
 }
 
@@ -1562,15 +1617,52 @@ async function handleErrorReport(form: HTMLFormElement) {
   const description = String(data.get('description') ?? '').trim();
   if (!description) return;
   if (String(data.get('website') ?? '').trim()) return showToast('No se pudo procesar el reporte.');
+  const files = Array.from(form.querySelector<HTMLInputElement>('[name="errorReportAttachments"]')?.files ?? []);
+  const companyId = String(data.get('companyId') ?? '').trim();
+  const validationError = validateErrorReportImages(files);
+  if (validationError) return showToast(validationError);
+  if (files.length && (!supabaseStorage || !supabaseStorageBucket)) {
+    return showToast('Los adjuntos no están configurados. Define las variables de Supabase Storage.');
+  }
+
   setBusy(true);
   try {
+    const reportId = form.dataset.reportId;
+    if (reportId) {
+      if (!files.length) throw new Error('Selecciona las imágenes que quieres adjuntar al reporte.');
+      form.dataset.uploadBatchId ??= window.crypto.randomUUID();
+      await uploadErrorReportFiles(
+        reportId,
+        form.dataset.reportCompanyId ?? companyId,
+        form.dataset.attachmentOwnerId ?? currentUser?.uid ?? 'anonymous',
+        files,
+        form.dataset.uploadToken,
+        true,
+        form.dataset.uploadBatchId,
+      );
+      root!.querySelector<HTMLDialogElement>('#modal')?.close();
+      let message = 'Las imágenes se adjuntaron al reporte.';
+      if (activeView === 'error-reports') {
+        try {
+          await loadReports();
+        } catch (error) {
+          reportsLoadError = errorText(error);
+          message += ' No se pudo actualizar la bandeja.';
+        }
+        renderApp();
+      }
+      showToast(message);
+      return;
+    }
+
     const idToken = currentUser ? await currentUser.getIdToken() : undefined;
     const result = await postVercelApi('/api/send-error-report', {
-      companyId: String(data.get('companyId') ?? '').trim(),
+      companyId,
       description,
       email: String(data.get('email') ?? '').trim(),
       route: String(data.get('route') ?? ''),
       website: String(data.get('website') ?? ''),
+      attachmentsRequested: files.length > 0,
     }, idToken);
     if (result.saved !== true || typeof result.sent !== 'boolean') {
       throw new Error('El servicio no confirmó que el reporte quedó guardado.');
@@ -1584,6 +1676,34 @@ async function handleErrorReport(form: HTMLFormElement) {
     if (result.notificationsSent === false) {
       message += ' No se pudieron enviar los avisos configurados.';
     }
+    if (files.length) {
+      if (typeof result.reportId !== 'string' || !result.reportId) {
+        throw new Error('El reporte se guardó, pero el servicio no confirmó su identificador para adjuntar las imágenes.');
+      }
+      form.dataset.reportId = result.reportId;
+      form.dataset.reportCompanyId = companyId;
+      form.dataset.attachmentOwnerId = currentUser?.uid ?? 'anonymous';
+      form.dataset.uploadBatchId ??= window.crypto.randomUUID();
+      if (typeof result.uploadToken === 'string') form.dataset.uploadToken = result.uploadToken;
+      if (!currentUser && !form.dataset.uploadToken) {
+        throw new Error('El reporte se guardó, pero no se pudo autorizar la carga de las imágenes. Puedes volver a intentarlo.');
+      }
+      try {
+        await uploadErrorReportFiles(
+          result.reportId,
+          companyId,
+          form.dataset.attachmentOwnerId,
+          files,
+          form.dataset.uploadToken,
+          true,
+          form.dataset.uploadBatchId,
+        );
+      } catch (error) {
+        throw new Error(`El reporte quedó guardado, pero no se pudieron adjuntar las imágenes. ${errorText(error)}`);
+      }
+      message += ' Las imágenes se adjuntaron al reporte.';
+    }
+
     root!.querySelector<HTMLDialogElement>('#modal')?.close();
     if (activeView === 'error-reports') {
       try {
@@ -1596,6 +1716,10 @@ async function handleErrorReport(form: HTMLFormElement) {
     }
     showToast(message);
   } catch (error) {
+    if (form.dataset.reportId) {
+      const submitButton = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (submitButton) submitButton.textContent = 'Reintentar adjuntos';
+    }
     showToast(errorText(error));
   } finally {
     setBusy(false);
@@ -2368,6 +2492,50 @@ async function handleDeleteUser(button: HTMLButtonElement) {
   }
 }
 
+async function handleReactivateUser(button: HTMLButtonElement) {
+  if (!isAdmin() || !currentUser) return showToast('Solo un administrador puede reactivar usuarios.');
+  const uid = button.dataset.id;
+  const name = button.dataset.name?.trim();
+  if (!uid || !name) return showToast('No se pudo identificar al usuario seleccionado.');
+  if (!window.confirm(`¿Reactivar el acceso de ${name}? La persona podrá volver a iniciar sesión.`)) return;
+
+  button.disabled = true;
+  try {
+    const result = await postVercelApi(
+      '/api/reactivate-user',
+      { uid },
+      await currentUser.getIdToken(),
+    );
+    if (result.reactivated !== true) {
+      throw new Error('El servicio no confirmó la reactivación del usuario.');
+    }
+    await loadUsers();
+    renderApp();
+    showToast(result.alreadyActive === true
+      ? 'El acceso de este usuario ya estaba activo.'
+      : 'Acceso del usuario reactivado.');
+  } catch (error) {
+    button.disabled = false;
+    showToast(errorText(error));
+  }
+}
+
+function downloadUsersHistory() {
+  if (!isAdmin() || !profile) return showToast('Solo un administrador puede descargar el histórico de usuarios.');
+  if (usersHistoryLoadError) {
+    return showToast(`No se puede descargar el histórico porque falta cargar la última conexión: ${usersHistoryLoadError}`);
+  }
+  const exportedUsers = filterUsers(users, userFilters);
+  const blob = new Blob([buildUsersHistoryCsv(exportedUsers, roleName)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `historico-usuarios-${profile.companyId}-${today()}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  showToast(`Histórico de ${exportedUsers.length} usuarios descargado.`);
+}
+
 async function handleUserDepartmentSave(form: HTMLFormElement) {
   if (!isAdmin() || !currentUser) return showToast('Solo un administrador puede cambiar departamentos.');
   const uid = form.dataset.id;
@@ -2761,26 +2929,27 @@ async function updateReportSolution(form: HTMLFormElement) {
   }
 }
 
-async function uploadErrorReportAttachments(form: HTMLFormElement) {
-  const reportId = form.dataset.id;
-  const report = reports.find((item) => item.id === reportId);
-  const input = form.querySelector<HTMLInputElement>('[name="errorReportAttachments"]');
-  const files = Array.from(input?.files ?? []);
-  if (!report || !reportId || !currentUser || !profile) {
-    return showToast('No se pudo identificar el reporte o tu sesión.');
-  }
+async function uploadErrorReportFiles(
+  reportId: string,
+  companyId: string,
+  attachmentOwnerId: string,
+  files: File[],
+  uploadToken?: string,
+  imagesOnly = false,
+  batchId: string = window.crypto.randomUUID(),
+): Promise<TicketAttachment[]> {
   if (!supabaseStorage || !supabaseStorageBucket) {
-    return showToast('Los adjuntos no están configurados. Define las variables de Supabase Storage.');
+    throw new Error('Los adjuntos no están configurados. Define las variables de Supabase Storage.');
   }
-  if (!files.length) return showToast('Selecciona al menos un archivo para adjuntar.');
-  const validationError = validateErrorReportAttachments(files, report.attachments?.length ?? 0);
-  if (validationError) return showToast(validationError);
+  if (!files.length) throw new Error('Selecciona al menos un archivo para adjuntar.');
+  const validationError = imagesOnly
+    ? validateErrorReportImages(files)
+    : validateErrorReportAttachments(files);
+  if (validationError) throw new Error(validationError);
 
-  const batchId = window.crypto.randomUUID();
-  const uploadedPaths: string[] = [];
+  const cleanupPaths = files.map((_, index) =>
+    errorReportAttachmentPath(companyId, reportId, attachmentOwnerId, `${batchId}-${index}`));
   let attachmentsSaved = false;
-  setBusy(true);
-  if (input) input.disabled = true;
   try {
     const contentTypes = files.map(ticketAttachmentContentType);
     if (contentTypes.some((contentType) => !contentType)) {
@@ -2790,6 +2959,8 @@ async function uploadErrorReportAttachments(form: HTMLFormElement) {
       action: 'create-upload',
       reportId,
       batchId,
+      uploadToken,
+      imagesOnly,
       files: files.map((file, index) => ({
         name: file.name,
         contentType: contentTypes[index],
@@ -2804,17 +2975,11 @@ async function uploadErrorReportAttachments(form: HTMLFormElement) {
     const attachments: TicketAttachment[] = [];
     for (const [index, file] of files.entries()) {
       const contentType = contentTypes[index];
-      const path = errorReportAttachmentPath(
-        report.companyId,
-        report.id,
-        currentUser.uid,
-        `${batchId}-${index}`,
-      );
+      const path = cleanupPaths[index];
       const upload = uploads[index];
       if (!contentType || !isRecord(upload) || upload.path !== path || typeof upload.token !== 'string') {
         throw new Error(`No se pudo validar el archivo ${file.name}.`);
       }
-      uploadedPaths.push(path);
       const { error } = await supabaseStorage
         .from(supabaseStorageBucket)
         .uploadToSignedUrl(path, upload.token, file, { contentType, upsert: false });
@@ -2826,27 +2991,52 @@ async function uploadErrorReportAttachments(form: HTMLFormElement) {
       action: 'save-attachments',
       reportId,
       batchId,
+      uploadToken,
+      imagesOnly,
       attachments,
     });
     attachmentsSaved = true;
+    return attachments;
+  } catch (error) {
+    if (!attachmentsSaved) {
+      try {
+        await postErrorReportAttachmentApi({
+          action: 'delete-uploads',
+          reportId,
+          batchId,
+          uploadToken,
+          paths: cleanupPaths,
+        });
+      } catch {
+        console.error('Could not remove uploaded files after error report attachment failure', { reportId });
+      }
+    }
+    throw error;
+  }
+}
+
+async function uploadErrorReportAttachments(form: HTMLFormElement) {
+  const reportId = form.dataset.id;
+  const report = reports.find((item) => item.id === reportId);
+  const input = form.querySelector<HTMLInputElement>('[name="errorReportAttachments"]');
+  const files = Array.from(input?.files ?? []);
+  if (!report || !reportId || !currentUser || !profile) {
+    return showToast('No se pudo identificar el reporte o tu sesión.');
+  }
+  if (!files.length) return showToast('Selecciona al menos un archivo para adjuntar.');
+  const validationError = validateErrorReportAttachments(files, report.attachments?.length ?? 0);
+  if (validationError) return showToast(validationError);
+
+  setBusy(true);
+  if (input) input.disabled = true;
+  try {
+    const attachments = await uploadErrorReportFiles(reportId, report.companyId, currentUser.uid, files);
     reports = reports.map((item) => item.id === reportId
       ? { ...item, attachments: [...(item.attachments ?? []), ...attachments] }
       : item);
     renderApp();
     showToast('Archivos adjuntados al reporte.');
   } catch (error) {
-    if (!attachmentsSaved && uploadedPaths.length) {
-      try {
-        await postErrorReportAttachmentApi({
-          action: 'delete-uploads',
-          reportId,
-          batchId,
-          paths: uploadedPaths,
-        });
-      } catch {
-        console.error('Could not remove error report attachments after upload failure', { reportId });
-      }
-    }
     showToast(errorText(error));
   } finally {
     setBusy(false);
@@ -2884,6 +3074,15 @@ root.addEventListener('submit', (event) => {
 
 root.addEventListener('input', (event) => {
   const target = event.target;
+  if (target instanceof HTMLInputElement && target.id === 'users-search') {
+    userFilters.search = target.value;
+    const cursor = target.selectionStart ?? target.value.length;
+    renderApp();
+    const searchInput = root!.querySelector<HTMLInputElement>('#users-search');
+    searchInput?.focus();
+    searchInput?.setSelectionRange(cursor, cursor);
+    return;
+  }
   if (target instanceof HTMLInputElement && target.id === 'search') {
     search = target.value;
     const list = root!.querySelector('.ticket-list, .empty-state');
@@ -2948,14 +3147,36 @@ root.addEventListener('change', (event) => {
     renderApp();
     return;
   }
+  if (target instanceof HTMLSelectElement && target.id === 'users-status-filter') {
+    if (target.value === 'all' || target.value === 'active'
+      || target.value === 'inactive' || target.value === 'deleted') {
+      userFilters.status = target.value;
+      renderApp();
+    }
+    return;
+  }
+  if (target instanceof HTMLSelectElement && target.id === 'users-role-filter') {
+    if (target.value === '' || target.value === 'admin' || target.value === 'agent' || target.value === 'user') {
+      userFilters.role = target.value;
+      renderApp();
+    }
+    return;
+  }
+  if (target instanceof HTMLSelectElement && target.id === 'users-department-filter') {
+    userFilters.department = target.value;
+    renderApp();
+    return;
+  }
   if (target instanceof HTMLInputElement && target.name === 'errorReportAttachments') {
     const files = Array.from(target.files ?? []);
     const reportId = target.form?.dataset.id;
     const report = reports.find((item) => item.id === reportId);
-    const preview = target.form?.querySelector<HTMLElement>('.selected-attachments');
+    const preview = target.form?.querySelector<HTMLElement>('[data-error-report-image-preview], .selected-attachments');
     if (preview) {
       preview.replaceChildren();
-      const error = validateErrorReportAttachments(files, report?.attachments?.length ?? 0);
+      const error = target.form?.id === 'error-report-form'
+        ? validateErrorReportImages(files)
+        : validateErrorReportAttachments(files, report?.attachments?.length ?? 0);
       if (error) {
         preview.textContent = error;
         preview.classList.add('attachment-error');
@@ -3115,6 +3336,10 @@ root.addEventListener('click', async (event) => {
     void cancelMfaChallenge();
   } else if (action === 'delete-user') {
     await handleDeleteUser(button);
+  } else if (action === 'reactivate-user') {
+    await handleReactivateUser(button);
+  } else if (action === 'export-users-history') {
+    downloadUsersHistory();
   } else if (action === 'edit-user-department') {
     if (!isAdmin()) return showToast('Solo un administrador puede cambiar departamentos.');
     const user = users.find((item) => item.uid === button.dataset.id && item.active);

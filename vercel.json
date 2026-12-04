@@ -8,11 +8,13 @@
     { "source": "/api/invite-user", "destination": "/api/index?route=invite-user" },
     { "source": "/api/platform-companies", "destination": "/api/index?route=platform-companies" },
     { "source": "/api/platform-error-reports", "destination": "/api/index?route=platform-error-reports" },
+    { "source": "/api/reactivate-user", "destination": "/api/index?route=reactivate-user" },
     { "source": "/api/send-error-report", "destination": "/api/index?route=send-error-report" },
     { "source": "/api/send-platform-notification", "destination": "/api/index?route=send-platform-notification" },
     { "source": "/api/sync-user-profile", "destination": "/api/index?route=sync-user-profile" },
     { "source": "/api/ticket-attachments", "destination": "/api/index?route=ticket-attachments" },
-    { "source": "/api/update-user-department", "destination": "/api/index?route=update-user-department" }
+    { "source": "/api/update-user-department", "destination": "/api/index?route=update-user-department" },
+    { "source": "/api/users-history", "destination": "/api/index?route=users-history" }
   ],
   "headers": [
     {

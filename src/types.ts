@@ -12,8 +12,13 @@ export interface UserProfile {
   department: string;
   role: Role;
   active: boolean;
-  deletedAt?: Timestamp | null;
+  createdAt?: Timestamp | string | null;
+  deletedAt?: Timestamp | string | null;
   deletedBy?: string;
+  lastDeactivatedAt?: Timestamp | string | null;
+  lastDeactivatedBy?: string;
+  lastReactivatedAt?: Timestamp | string | null;
+  lastSignInAt?: string | null;
   mfaEnabled?: boolean;
   mfaEnrolledAt?: Timestamp | null;
 }
