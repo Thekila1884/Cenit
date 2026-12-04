@@ -837,6 +837,7 @@ function startEquipmentContractsListener() {
       updateEquipmentContractsPage();
     },
     (error) => {
+      console.error('Equipment contracts listener failed', error);
       equipmentContractsLoadError = errorText(error);
       equipmentContractsLoading = false;
       updateEquipmentContractsPage();
@@ -2952,6 +2953,7 @@ async function handleEquipmentContractSave() {
     showInventoryModal(renderEquipmentContractPreview(savedContract, false), 'equipment-contract');
     showToast('Contrato guardado; la asignación y la bitácora del equipo quedaron registradas.');
   } catch (error) {
+    console.error('Equipment contract save failed', error);
     showToast(errorText(error));
   } finally {
     equipmentContractSaving = false;
