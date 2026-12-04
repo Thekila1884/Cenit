@@ -932,8 +932,8 @@ function renderApp() {
   const openCount = tickets.filter((ticket) => ticket.status !== 'resuelto').length;
   const myOpenCount = tickets.filter((ticket) => ticket.status !== 'resuelto'
     && (ticket.createdBy === signedInUser.uid || ticketAssigneeIds(ticket, ticketTeams).includes(signedInUser.uid))).length;
-  const viewTitle = activeView === 'error-reports'
-    ? 'Reporte de errores'
+  const viewTitle = activeView === 'reports' || activeView === 'error-reports'
+    ? 'Información'
     : activeView === 'companies'
       ? 'Gestión de empresas'
     : activeView === 'settings'
@@ -947,7 +947,7 @@ function renderApp() {
       : activeView === 'tickets'
         ? 'Tickets del equipo'
         : 'Mis tickets';
-  const pageTitle = activeView === 'reports' ? 'Reportes' : viewTitle;
+  const pageTitle = viewTitle;
   const pageDescription = activeView === 'reports'
     ? 'Resumen del desempeño de tu operación en Cenit.'
     : activeView === 'error-reports'
@@ -976,11 +976,15 @@ function renderApp() {
         <nav class="navigation" aria-label="Navegación principal">
           <a class="nav-item ${activeView === 'mine' ? 'selected' : ''}" href="${routeHref('mine')}"><span>▤</span>Mis tickets<span class="nav-count">${myOpenCount}</span></a>
           ${isStaff() ? `<a class="nav-item ${activeView === 'tickets' ? 'selected' : ''}" href="${routeHref('tickets')}"><span>▣</span>Todos los tickets${openCount ? `<span class="nav-count">${openCount}</span>` : ''}</a>` : ''}
-          ${isAdmin() ? `<a class="nav-item ${activeView === 'users' ? 'selected' : ''}" href="${routeHref('users')}"><span>♙</span>Usuarios</a>` : ''}
-          ${isAdmin() ? `<a class="nav-item ${activeView === 'reports' ? 'selected' : ''}" href="${routeHref('reports')}"><span>⚑</span>Reportes</a>` : ''}
-          ${isAdmin() ? `<a class="nav-item ${activeView === 'error-reports' ? 'selected' : ''}" href="${routeHref('error-reports')}"><span>⚠</span>Reporte de errores</a>` : ''}
-          ${isPlatformAdmin() ? `<a class="nav-item ${activeView === 'companies' ? 'selected' : ''}" href="${routeHref('companies')}"><span>▦</span>Empresas</a>` : ''}
-          ${isAdmin() ? `<a class="nav-item ${activeView === 'settings' ? 'selected' : ''}" href="${routeHref('settings')}"><span>⚙</span>Configuración</a>` : ''}
+          ${isAdmin() ? `<a class="nav-item ${['reports', 'error-reports'].includes(activeView) ? 'selected' : ''}" href="${routeHref('reports')}"><span>▤</span>Información</a>` : ''}
+          ${isAdmin() ? `<details class="nav-group" ${['settings', 'users', 'companies'].includes(activeView) ? 'open' : ''}>
+            <summary class="nav-item ${['settings', 'users', 'companies'].includes(activeView) ? 'selected' : ''}"><span>⚙</span>Configuración<span class="nav-group-chevron" aria-hidden="true">⌄</span></summary>
+            <div class="nav-group-links">
+              <a class="nav-subitem ${activeView === 'settings' ? 'selected' : ''}" href="${routeHref('settings')}">Ajustes</a>
+              <a class="nav-subitem ${activeView === 'users' ? 'selected' : ''}" href="${routeHref('users')}">Usuarios</a>
+              ${isPlatformAdmin() ? `<a class="nav-subitem ${activeView === 'companies' ? 'selected' : ''}" href="${routeHref('companies')}">Empresas</a>` : ''}
+            </div>
+          </details>` : ''}
           <a class="nav-item ${activeView === 'notifications' ? 'selected' : ''}" href="${routeHref('notifications')}"><span>♢</span>Notificaciones<span class="nav-count" data-notification-count ${userNotifications.some((notification) => !notification.read) ? '' : 'hidden'}>${userNotifications.filter((notification) => !notification.read).length || ''}</span></a>
           <a class="nav-item ${activeView === 'inventory' ? 'selected' : ''}" href="${routeHref('inventory')}"><span>▤</span>Inventario</a>
         </nav>
@@ -990,10 +994,18 @@ function renderApp() {
         </div>
       </aside>
       <main class="workspace">
-        <header class="topbar"><span class="breadcrumbs">Cenit <span>/</span> ${pageTitle}</span><div class="topbar-actions"><button class="button secondary" type="button" data-action="report-error">Reportar error</button><span class="online"><i></i> Conectado</span></div></header>
+        <header class="topbar"><span class="breadcrumbs">Cenit <span>/</span> ${pageTitle}</span><div class="topbar-actions">${isAdmin() ? '' : '<button class="button secondary" type="button" data-action="report-error">Reportar error</button>'}<span class="online"><i></i> Conectado</span></div></header>
         <section class="page-content">
-          ${activeView === 'reports' || activeView === 'companies' || activeView === 'inventory' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
-            ${activeView === 'users' ? '<button class="button primary" data-action="invite"><span>＋</span> Invitar usuario</button>' : activeView === 'settings' || activeView === 'error-reports' ? '' : '<button class="button primary" data-action="new-ticket"><span>＋</span> Nueva solicitud</button>'}
+          ${activeView === 'reports' || activeView === 'error-reports' ? `
+            <div class="page-heading">
+              <div><p class="eyebrow">INFORMACIÓN</p><h1>Información</h1><p class="muted">${pageDescription}</p></div>
+              <button class="button secondary" type="button" data-action="report-error">Reportar error</button>
+            </div>
+            <nav class="information-tabs" aria-label="Información de Cenit">
+              <a class="information-tab ${activeView === 'reports' ? 'selected' : ''}" href="${routeHref('reports')}">Resumen de operación</a>
+              <a class="information-tab ${activeView === 'error-reports' ? 'selected' : ''}" href="${routeHref('error-reports')}">Registros de errores</a>
+            </nav>` : activeView === 'companies' || activeView === 'inventory' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
+            ${activeView === 'users' ? '<button class="button primary" data-action="invite"><span>＋</span> Invitar usuario</button>' : activeView === 'settings' ? '' : '<button class="button primary" data-action="new-ticket"><span>＋</span> Nueva solicitud</button>'}
           </div>`}
           ${activeView === 'users' ? `<p class="notice">Empresa: <strong>${escapeHtml(companyName)}</strong> · Código ${escapeHtml(profile.companyId)}</p>` : ''}
           ${ticketSettingsError && activeView !== 'settings' ? `<div class="notice error" role="alert">No se pudo cargar la configuración de tickets: ${escapeHtml(ticketSettingsError)}</div>` : ''}
