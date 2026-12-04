@@ -2907,6 +2907,37 @@ async function handleEquipmentContractSave() {
   if (saveButton) saveButton.disabled = true;
   setBusy(true);
   try {
+    const recipientRef = doc(db, 'users', draft.recipientUid);
+    const [currentAssetSnapshot, recipientSnapshot] = await Promise.all([
+      getDoc(assetRef),
+      getDoc(recipientRef),
+    ]);
+    if (!currentAssetSnapshot.exists() || !recipientSnapshot.exists()) {
+      throw new Error('No se encontró el equipo o la persona receptora en Firestore. Recarga la página e inténtalo de nuevo.');
+    }
+
+    const currentAsset = currentAssetSnapshot.data() as InventoryAsset;
+    const recipient = recipientSnapshot.data() as UserProfile;
+    const staleFields = [
+      currentAsset.assetTag !== draft.assetTag && 'código del equipo',
+      currentAsset.name !== draft.assetName && 'nombre del equipo',
+      currentAsset.manufacturer !== draft.manufacturer && 'fabricante',
+      currentAsset.model !== draft.model && 'modelo',
+      currentAsset.serialNumber !== draft.serialNumber && 'número de serie',
+      currentAsset.assignedToUid !== draft.previousRecipientUid && 'responsable anterior',
+      currentAsset.assignedToName !== draft.previousRecipientName && 'nombre del responsable anterior',
+      recipient.active !== true && 'estado de la persona receptora',
+      recipient.companyId !== draft.companyId && 'empresa de la persona receptora',
+      recipient.name !== draft.recipientName && 'nombre de la persona receptora',
+      recipient.email !== draft.recipientEmail && 'correo de la persona receptora',
+      recipient.department !== draft.recipientDepartment && 'departamento de la persona receptora',
+      currentAsset.archivedAt !== undefined && 'estado de archivo del equipo',
+      !['available', 'assigned'].includes(currentAsset.status) && 'estado del equipo',
+    ].filter((field): field is string => Boolean(field));
+    if (staleFields.length) {
+      throw new Error(`No se guardó porque cambiaron estos datos: ${staleFields.join(', ')}. Cierra la vista previa y prepara el contrato otra vez.`);
+    }
+
     const batch = writeBatch(db);
     batch.update(assetRef, {
       status: 'assigned',
