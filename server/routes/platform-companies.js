@@ -376,6 +376,11 @@ export default async function handler(request, response) {
       const assetStatuses = new Set(['available', 'assigned', 'maintenance', 'repair', 'retired', 'lost']);
       const companyAssets = assetSnapshot.docs.map((item) => {
         const asset = item.data();
+        const specifications = asset.specifications && typeof asset.specifications === 'object'
+          && !Array.isArray(asset.specifications)
+          ? Object.fromEntries(Object.entries(asset.specifications)
+            .filter((entry) => typeof entry[1] === 'string'))
+          : {};
         return {
           id: item.id,
           assetTag: typeof asset.assetTag === 'string' ? asset.assetTag : item.id,
@@ -385,30 +390,55 @@ export default async function handler(request, response) {
             : inventoryCategoryNames.get(asset.categoryId) ?? '',
           manufacturer: typeof asset.manufacturer === 'string' ? asset.manufacturer : '',
           model: typeof asset.model === 'string' ? asset.model : '',
+          serialNumber: typeof asset.serialNumber === 'string' ? asset.serialNumber : '',
           status: assetStatuses.has(asset.status) ? asset.status : 'available',
           assignedToName: typeof asset.assignedToName === 'string' ? asset.assignedToName : '',
           locationName: typeof asset.locationName === 'string' && asset.locationName
             ? asset.locationName
             : inventoryLocationNames.get(asset.locationId) ?? '',
+          purchaseDate: typeof asset.purchaseDate === 'string' ? asset.purchaseDate : '',
+          lastMaintenanceDate: typeof asset.lastMaintenanceDate === 'string' ? asset.lastMaintenanceDate : '',
+          lastInspectionDate: typeof asset.lastInspectionDate === 'string' ? asset.lastInspectionDate : '',
+          notes: typeof asset.notes === 'string' ? asset.notes : '',
+          specifications,
           archived: Boolean(asset.archivedAt),
           updatedAt: timestampMillis(asset.updatedAt),
         };
-      }).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0)).slice(0, 100);
+      }).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
       const validConditions = new Set(['new', 'good', 'fair', 'damaged']);
       const companyContracts = contractSnapshot.docs.map((item) => {
         const contract = item.data();
+        const specifications = contract.specifications && typeof contract.specifications === 'object'
+          && !Array.isArray(contract.specifications)
+          ? Object.fromEntries(Object.entries(contract.specifications)
+            .filter((entry) => typeof entry[1] === 'string'))
+          : {};
         return {
           id: item.id,
           contractNumber: typeof contract.contractNumber === 'string' ? contract.contractNumber : item.id,
           assetTag: typeof contract.assetTag === 'string' ? contract.assetTag : '',
           assetName: typeof contract.assetName === 'string' ? contract.assetName : 'Equipo',
+          categoryName: typeof contract.categoryName === 'string' ? contract.categoryName : '',
+          manufacturer: typeof contract.manufacturer === 'string' ? contract.manufacturer : '',
+          model: typeof contract.model === 'string' ? contract.model : '',
+          serialNumber: typeof contract.serialNumber === 'string' ? contract.serialNumber : '',
+          specifications,
           recipientName: typeof contract.recipientName === 'string' ? contract.recipientName : 'Usuario',
+          recipientEmail: typeof contract.recipientEmail === 'string' ? contract.recipientEmail : '',
           recipientDepartment: typeof contract.recipientDepartment === 'string' ? contract.recipientDepartment : '',
+          previousRecipientName: typeof contract.previousRecipientName === 'string'
+            ? contract.previousRecipientName
+            : '',
           deliveredByName: typeof contract.deliveredByName === 'string' ? contract.deliveredByName : '',
           condition: validConditions.has(contract.condition) ? contract.condition : 'good',
+          accessories: typeof contract.accessories === 'string' ? contract.accessories : '',
+          observations: typeof contract.observations === 'string' ? contract.observations : '',
+          clauses: typeof contract.clauses === 'string' ? contract.clauses : '',
+          recipientSigned: typeof contract.recipientSignature === 'string' && contract.recipientSignature.length > 0,
+          delivererSigned: typeof contract.delivererSignature === 'string' && contract.delivererSignature.length > 0,
           deliveredAt: timestampMillis(contract.deliveredAt),
         };
-      }).sort((a, b) => (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0)).slice(0, 100);
+      }).sort((a, b) => (b.deliveredAt ?? 0) - (a.deliveredAt ?? 0));
       const categoryMap = settings.ticketCategories && typeof settings.ticketCategories === 'object'
         ? settings.ticketCategories
         : {};

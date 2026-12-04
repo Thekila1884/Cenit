@@ -25,6 +25,50 @@ export interface CompanyPanelUser {
   active: boolean;
 }
 
+export interface CompanyPanelAsset {
+  id: string;
+  assetTag: string;
+  name: string;
+  categoryName: string;
+  manufacturer: string;
+  model: string;
+  serialNumber: string;
+  status: string;
+  assignedToName: string;
+  locationName: string;
+  purchaseDate: string;
+  lastMaintenanceDate: string;
+  lastInspectionDate: string;
+  notes: string;
+  specifications: Record<string, string>;
+  archived: boolean;
+  updatedAt: number | null;
+}
+
+export interface CompanyPanelContract {
+  id: string;
+  contractNumber: string;
+  assetTag: string;
+  assetName: string;
+  categoryName: string;
+  manufacturer: string;
+  model: string;
+  serialNumber: string;
+  specifications: Record<string, string>;
+  recipientName: string;
+  recipientEmail: string;
+  recipientDepartment: string;
+  previousRecipientName: string;
+  deliveredByName: string;
+  condition: string;
+  accessories: string;
+  observations: string;
+  clauses: string;
+  recipientSigned: boolean;
+  delivererSigned: boolean;
+  deliveredAt: number | null;
+}
+
 export interface CompanyPanelSnapshot {
   companyId: string;
   companyName: string;
@@ -57,30 +101,8 @@ export interface CompanyPanelSnapshot {
     departments: string[];
     notificationSettings: unknown;
   };
-  assets: Array<{
-    id: string;
-    assetTag: string;
-    name: string;
-    categoryName: string;
-    manufacturer: string;
-    model: string;
-    status: string;
-    assignedToName: string;
-    locationName: string;
-    archived: boolean;
-    updatedAt: number | null;
-  }>;
-  contracts: Array<{
-    id: string;
-    contractNumber: string;
-    assetTag: string;
-    assetName: string;
-    recipientName: string;
-    recipientDepartment: string;
-    deliveredByName: string;
-    condition: string;
-    deliveredAt: number | null;
-  }>;
+  assets: CompanyPanelAsset[];
+  contracts: CompanyPanelContract[];
   notifications: Array<{
     id: string;
     eventType: string;
@@ -255,8 +277,7 @@ function renderModuleContent(panel: CompanyPanelSnapshot, selectedModule: Compan
 
   if (selectedModule === 'inventory') {
     return `<section class="company-panel-module">
-      <h1>Inventario</h1>
-      <p class="muted">${panel.metrics.assets} equipos de ${escapeHtml(panel.companyName)}; ${panel.assets.length} registros recientes mostrados.</p>
+      <div class="company-panel-module-heading"><div><h1>Inventario</h1><p class="muted">${panel.metrics.assets} equipos de ${escapeHtml(panel.companyName)}.</p></div><button class="button secondary" type="button" data-action="download-company-inventory">↓ Descargar CSV</button></div>
       ${panel.assets.length ? `<div class="company-table-wrap"><table class="company-panel-ticket-table">
         <thead><tr><th>Activo</th><th>Equipo</th><th>Categoría</th><th>Estado</th><th>Responsable</th><th>Ubicación</th></tr></thead>
         <tbody>${panel.assets.map((asset) => `<tr>
@@ -270,8 +291,7 @@ function renderModuleContent(panel: CompanyPanelSnapshot, selectedModule: Compan
 
   if (selectedModule === 'contracts') {
     return `<section class="company-panel-module">
-      <h1>Contratos de equipos</h1>
-      <p class="muted">${panel.metrics.contracts} contratos de entrega de esta empresa.</p>
+      <div class="company-panel-module-heading"><div><h1>Contratos de equipos</h1><p class="muted">${panel.metrics.contracts} contratos de entrega de esta empresa.</p></div><button class="button secondary" type="button" data-action="download-company-contracts">↓ Descargar CSV</button></div>
       ${panel.contracts.length ? `<div class="company-table-wrap"><table class="company-panel-ticket-table">
         <thead><tr><th>Contrato</th><th>Equipo</th><th>Receptor</th><th>Condición</th><th>Entregado por</th><th>Fecha</th></tr></thead>
         <tbody>${panel.contracts.map((contract) => `<tr>

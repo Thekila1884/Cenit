@@ -240,6 +240,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .company-panel-module { display: grid; gap: 18px; min-width: 0; }
 .company-panel-module > h1 { margin: 0; }
 .company-panel-module > .muted { margin: -12px 0 0; }
+.company-panel-module-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.company-panel-module-heading h1 { margin: 0 0 6px; }
+.company-panel-module-heading p { margin: 0; }
 .company-panel-company-info { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .company-panel-company-info article, .company-panel-setting-grid article { display: grid; align-content: start; gap: 9px; padding: 18px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); }
 .company-panel-company-info span { color: var(--muted); font-size: 12px; }
@@ -419,6 +422,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .company-panel-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .company-panel-company-info, .company-panel-setting-grid { grid-template-columns: 1fr; }
   .company-panel-notifications article > div { align-items: flex-start; flex-direction: column; }
+  .company-panel-module-heading { align-items: flex-start; flex-direction: column; }
   .company-test-files, .company-test-note { grid-column: auto; }
   .inventory-config-columns { grid-template-columns: 1fr; }
   .inventory-toolbar { flex-wrap: wrap; }

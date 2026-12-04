@@ -39,8 +39,11 @@ import {
 import { escapeHtml } from './modules/escape-html';
 import { renderHomeView } from './modules/home-view';
 import { renderCompanies } from './modules/companies-view';
+import { buildCompanyContractsCsv, buildCompanyInventoryCsv } from './modules/company-panel-export';
 import {
   renderCompanyPanelPreview,
+  type CompanyPanelAsset,
+  type CompanyPanelContract,
   type CompanyPanelSnapshot,
   type CompanyPanelTicket,
   type CompanyPanelUser,
@@ -1052,6 +1055,15 @@ function parseCompanyPanelSnapshot(value: unknown, companyId: string): CompanyPa
     }
     return result;
   };
+  const stringMap = (value: unknown, label: string) => {
+    if (!isRecord(value)) throw new Error(`${label} contiene datos no válidos.`);
+    const result: Record<string, string> = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (typeof item !== 'string') throw new Error(`${label} contiene datos no válidos.`);
+      result[key] = item;
+    }
+    return result;
+  };
   const parseUser = (entry: unknown, label: string): CompanyPanelUser => {
     if (!isRecord(entry)
       || (entry.role !== 'admin' && entry.role !== 'agent' && entry.role !== 'user')
@@ -1153,7 +1165,7 @@ function parseCompanyPanelSnapshot(value: unknown, companyId: string): CompanyPa
       userNames: entry.userNames,
     };
   });
-  const assets = value.assets.map((entry) => {
+  const assets = value.assets.map((entry): CompanyPanelAsset => {
     if (!isRecord(entry)
       || typeof entry.archived !== 'boolean'
       || (entry.updatedAt !== null && typeof entry.updatedAt !== 'number')) {
@@ -1166,24 +1178,46 @@ function parseCompanyPanelSnapshot(value: unknown, companyId: string): CompanyPa
       categoryName: stringValue(entry, 'categoryName', 'El inventario'),
       manufacturer: stringValue(entry, 'manufacturer', 'El inventario'),
       model: stringValue(entry, 'model', 'El inventario'),
+      serialNumber: stringValue(entry, 'serialNumber', 'El inventario'),
       status: stringValue(entry, 'status', 'El inventario'),
       assignedToName: stringValue(entry, 'assignedToName', 'El inventario'),
       locationName: stringValue(entry, 'locationName', 'El inventario'),
+      purchaseDate: stringValue(entry, 'purchaseDate', 'El inventario'),
+      lastMaintenanceDate: stringValue(entry, 'lastMaintenanceDate', 'El inventario'),
+      lastInspectionDate: stringValue(entry, 'lastInspectionDate', 'El inventario'),
+      notes: stringValue(entry, 'notes', 'El inventario'),
+      specifications: stringMap(entry.specifications, 'Las especificaciones de inventario'),
       archived: entry.archived,
       updatedAt: entry.updatedAt,
     };
   });
-  const contracts = value.contracts.map((entry) => {
-    if (!isRecord(entry)) throw new Error('Los contratos del cliente contienen datos no válidos.');
+  const contracts = value.contracts.map((entry): CompanyPanelContract => {
+    if (!isRecord(entry)
+      || typeof entry.recipientSigned !== 'boolean'
+      || typeof entry.delivererSigned !== 'boolean') {
+      throw new Error('Los contratos del cliente contienen datos no válidos.');
+    }
     return {
       id: stringValue(entry, 'id', 'Los contratos'),
       contractNumber: stringValue(entry, 'contractNumber', 'Los contratos'),
       assetTag: stringValue(entry, 'assetTag', 'Los contratos'),
       assetName: stringValue(entry, 'assetName', 'Los contratos'),
+      categoryName: stringValue(entry, 'categoryName', 'Los contratos'),
+      manufacturer: stringValue(entry, 'manufacturer', 'Los contratos'),
+      model: stringValue(entry, 'model', 'Los contratos'),
+      serialNumber: stringValue(entry, 'serialNumber', 'Los contratos'),
+      specifications: stringMap(entry.specifications, 'Las especificaciones de contrato'),
       recipientName: stringValue(entry, 'recipientName', 'Los contratos'),
+      recipientEmail: stringValue(entry, 'recipientEmail', 'Los contratos'),
       recipientDepartment: stringValue(entry, 'recipientDepartment', 'Los contratos'),
+      previousRecipientName: stringValue(entry, 'previousRecipientName', 'Los contratos'),
       deliveredByName: stringValue(entry, 'deliveredByName', 'Los contratos'),
       condition: stringValue(entry, 'condition', 'Los contratos'),
+      accessories: stringValue(entry, 'accessories', 'Los contratos'),
+      observations: stringValue(entry, 'observations', 'Los contratos'),
+      clauses: stringValue(entry, 'clauses', 'Los contratos'),
+      recipientSigned: entry.recipientSigned,
+      delivererSigned: entry.delivererSigned,
       deliveredAt: timestampValue(entry, 'deliveredAt', 'Los contratos'),
     };
   });
@@ -3504,6 +3538,27 @@ function downloadUsersHistory() {
   showToast(`Histórico de ${exportedUsers.length} usuarios descargado.`);
 }
 
+function downloadCompanyPanelCsv(kind: 'inventory' | 'contracts') {
+  if (!isPlatformAdmin()
+    || activeView !== 'company-panel'
+    || !companyPanel
+    || companyPanel.companyId !== companyPanelCompanyId) {
+    return showToast('No se pudo identificar la empresa para preparar la descarga.');
+  }
+  const csv = kind === 'inventory'
+    ? buildCompanyInventoryCsv(companyPanel.companyName, companyPanel.companyId, companyPanel.assets)
+    : buildCompanyContractsCsv(companyPanel.companyName, companyPanel.companyId, companyPanel.contracts);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${kind === 'inventory' ? 'inventario' : 'contratos'}-${companyPanel.companyId}-${today()}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  const count = kind === 'inventory' ? companyPanel.assets.length : companyPanel.contracts.length;
+  showToast(`Se descargaron ${count} registros de ${companyPanel.companyName}.`);
+}
+
 async function handleUserDepartmentSave(form: HTMLFormElement) {
   if (!isAdmin() || !currentUser) return showToast('Solo un administrador puede cambiar departamentos.');
   const uid = form.dataset.id;
@@ -4419,6 +4474,10 @@ root.addEventListener('click', async (event) => {
     const companyId = button.dataset.id;
     if (!companyId) return showToast('No se pudo identificar la empresa.');
     window.location.hash = companyPanelHref(companyId);
+  } else if (action === 'download-company-inventory') {
+    downloadCompanyPanelCsv('inventory');
+  } else if (action === 'download-company-contracts') {
+    downloadCompanyPanelCsv('contracts');
   } else if (action === 'new-equipment-contract') {
     if (!isStaff()) return showToast('Solo el personal de soporte puede preparar contratos.');
     equipmentContractDraft = null;
