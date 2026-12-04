@@ -13,6 +13,15 @@ export const DEFAULT_EQUIPMENT_CONTRACT_CLAUSES = `1. La persona receptora confi
 4. Devolverá el equipo y sus accesorios cuando la empresa lo solicite o al finalizar su relación con la organización.
 5. Esta constancia registra la entrega y las firmas dibujadas en pantalla; no constituye una certificación de firma electrónica.`;
 
+export interface EquipmentContractFormValues {
+  assetId: string;
+  recipientUid: string;
+  condition: EquipmentCondition;
+  accessories: string;
+  observations: string;
+  clauses: string;
+}
+
 const CONDITION_LABELS: Record<EquipmentCondition, string> = {
   new: 'Nuevo',
   good: 'Buen estado',
@@ -61,27 +70,31 @@ export function renderEquipmentContractForm(
   assets: InventoryAsset[],
   users: UserProfile[],
   draft?: EquipmentContractDraft,
+  values?: EquipmentContractFormValues,
 ) {
   const deliverableAssets = assets
     .filter((asset) => !asset.archivedAt && ['available', 'assigned'].includes(asset.status))
     .sort((a, b) => a.assetTag.localeCompare(b.assetTag, 'es'));
   const activeUsers = users.filter((user) => user.active).sort((a, b) => a.name.localeCompare(b.name, 'es'));
-  const selectedAsset = draft?.assetId ?? deliverableAssets[0]?.id ?? '';
-  const selectedRecipient = draft?.recipientUid ?? '';
-  const clauses = draft?.clauses ?? DEFAULT_EQUIPMENT_CONTRACT_CLAUSES;
+  const selectedAsset = values?.assetId ?? draft?.assetId ?? deliverableAssets[0]?.id ?? '';
+  const selectedRecipient = values?.recipientUid ?? draft?.recipientUid ?? '';
+  const selectedCondition = values?.condition ?? draft?.condition ?? 'good';
+  const accessories = values?.accessories ?? draft?.accessories ?? '';
+  const observations = values?.observations ?? draft?.observations ?? '';
+  const clauses = values?.clauses ?? draft?.clauses ?? DEFAULT_EQUIPMENT_CONTRACT_CLAUSES;
   return `
     <form id="equipment-contract-form" class="dialog-content equipment-contract-form">
       <div class="dialog-heading"><div><p class="eyebrow">CONSTANCIA DE ENTREGA</p><h2>Preparar contrato</h2></div><button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button></div>
-      <p class="muted">Selecciona el equipo y la persona receptora. Podrás revisar la plantilla y capturar ambas firmas antes de guardar.</p>
+      <p class="muted">Escanea el QR del activo o selecciónalo de la lista. Luego elige la persona receptora y completa la constancia.</p>
       ${!deliverableAssets.length ? '<div class="notice error">No hay equipos disponibles o asignados para preparar una entrega.</div>' : ''}
       ${!activeUsers.length ? '<div class="notice error">No hay usuarios activos en la empresa.</div>' : ''}
       <div class="form-grid">
-        <label>Equipo<select name="assetId" required>${deliverableAssets.map((asset) => `<option value="${escapeHtml(asset.id)}" ${selectedAsset === asset.id ? 'selected' : ''}>${escapeHtml(asset.assetTag)} · ${escapeHtml(asset.name)}${asset.assignedToName ? ` · ${escapeHtml(asset.assignedToName)}` : ''}</option>`).join('')}</select></label>
+        <label>Equipo<div class="equipment-asset-picker"><select name="assetId" required>${deliverableAssets.map((asset) => `<option value="${escapeHtml(asset.id)}" ${selectedAsset === asset.id ? 'selected' : ''}>${escapeHtml(asset.assetTag)} · ${escapeHtml(asset.name)}${asset.assignedToName ? ` · ${escapeHtml(asset.assignedToName)}` : ''}</option>`).join('')}</select><button class="button secondary" type="button" data-action="scan-equipment-contract">▣ Escanear QR</button></div></label>
         <label>Persona receptora<select name="recipientUid" required><option value="">Selecciona una persona</option>${activeUsers.map((user) => `<option value="${escapeHtml(user.uid)}" ${selectedRecipient === user.uid ? 'selected' : ''}>${escapeHtml(user.name)} · ${escapeHtml(user.department || user.role)}</option>`).join('')}</select></label>
-        <label>Condición al entregar<select name="condition">${Object.entries(CONDITION_LABELS).map(([key, label]) => `<option value="${key}" ${draft?.condition === key || (!draft && key === 'good') ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-        <label>Accesorios incluidos<input name="accessories" maxlength="500" value="${escapeHtml(draft?.accessories ?? '')}" placeholder="Ej. cargador, estuche, mouse"></label>
+        <label>Condición al entregar<select name="condition">${Object.entries(CONDITION_LABELS).map(([key, label]) => `<option value="${key}" ${selectedCondition === key ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+        <label>Accesorios incluidos<input name="accessories" maxlength="500" value="${escapeHtml(accessories)}" placeholder="Ej. cargador, estuche, mouse"></label>
       </div>
-      <label>Observaciones<textarea name="observations" rows="3" maxlength="1000" placeholder="Estado visible, daños previos u otras notas">${escapeHtml(draft?.observations ?? '')}</textarea></label>
+      <label>Observaciones<textarea name="observations" rows="3" maxlength="1000" placeholder="Estado visible, daños previos u otras notas">${escapeHtml(observations)}</textarea></label>
       <label>Cláusulas de entrega<textarea name="clauses" rows="7" maxlength="4000" required>${escapeHtml(clauses)}</textarea></label>
       <div class="dialog-actions"><button class="button secondary" type="button" data-action="close-modal">Cancelar</button><button class="button primary" type="submit" ${!deliverableAssets.length || !activeUsers.length ? 'disabled' : ''}>Vista previa y firmas</button></div>
     </form>`;

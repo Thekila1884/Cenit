@@ -79,6 +79,26 @@ test('contract form only offers active deliverable assets and active recipients'
   assert.match(markup, /Usuario receptor/);
   assert.doesNotMatch(markup, /value="inactive"/);
   assert.match(markup, /name="clauses"/);
+  assert.match(markup, /data-action="scan-equipment-contract"/);
+  assert.match(markup, /Escanear QR/);
+});
+
+test('contract form keeps entered details when restoring the form after scanning', () => {
+  const markup = renderEquipmentContractForm([asset], [user], undefined, {
+    assetId: 'asset-1',
+    recipientUid: 'recipient',
+    condition: 'fair',
+    accessories: 'Dock',
+    observations: 'Pequeño rayón',
+    clauses: 'Cláusulas personalizadas',
+  });
+
+  assert.match(markup, /name="assetId" required><option value="asset-1" selected/);
+  assert.match(markup, /name="recipientUid" required><option value="">Selecciona una persona<\/option><option value="recipient" selected/);
+  assert.match(markup, /option value="fair" selected/);
+  assert.match(markup, /value="Dock"/);
+  assert.match(markup, /Pequeño rayón/);
+  assert.match(markup, /Cláusulas personalizadas/);
 });
 
 test('contract preview includes delivery details, clauses and two signature pads', () => {

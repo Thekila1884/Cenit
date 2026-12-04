@@ -860,6 +860,8 @@ tbody tr:last-child td { border-bottom: 0; }
 .equipment-contract-form label { display: grid; gap: 6px; color: #d3dcea; font-size: 11px; }
 .equipment-contract-form input, .equipment-contract-form select, .equipment-contract-form textarea { width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid #53647b; border-radius: 7px; color: #edf2f8; background: #1a2431; color-scheme: dark; font: inherit; }
 .equipment-contract-form textarea { min-height: 90px; resize: vertical; line-height: 1.5; }
+.equipment-asset-picker { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
+.equipment-asset-picker .button { min-height: 40px; white-space: nowrap; }
 .equipment-contract-preview { display: grid; justify-items: center; gap: 14px; padding: 20px; }
 .equipment-contract-preview-actions { display: flex; width: min(210mm, 100%); justify-content: space-between; gap: 10px; }
 .equipment-signature-notice { width: min(210mm, 100%); margin: 0; padding: 11px 13px; border: 1px solid #546b99; border-radius: 8px; color: #d8e4fa; background: #29395a; font-size: 11px; line-height: 1.5; }
@@ -907,6 +909,8 @@ tbody tr:last-child td { border-bottom: 0; }
   .equipment-contract-row .button { grid-column: 2; justify-self: start; }
   .equipment-contract-modal { width: calc(100vw - 12px); height: calc(100dvh - 12px); max-height: calc(100dvh - 12px); border-radius: 10px; }
   .equipment-contract-modal .equipment-contract-form { padding: 18px; }
+  .equipment-asset-picker { grid-template-columns: minmax(0, 1fr); }
+  .equipment-asset-picker .button { justify-self: start; }
   .equipment-contract-preview { padding: 12px 8px; }
   .equipment-contract-preview-actions { flex-direction: column-reverse; }
   .equipment-contract-preview-actions .button { width: 100%; }
