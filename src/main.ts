@@ -826,9 +826,12 @@ function startEquipmentContractsListener() {
   equipmentContractsLoading = true;
   equipmentContractsLoadError = '';
   equipmentContractsSubscription = onSnapshot(
-    query(collection(db, 'companies', profile.companyId, 'equipmentContracts'), orderBy('deliveredAt', 'desc')),
+    collection(db, 'companies', profile.companyId, 'equipmentContracts'),
     (snapshot) => {
       equipmentContracts = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as EquipmentContract);
+      equipmentContracts.sort(
+        (a, b) => (b.deliveredAt?.toMillis() ?? 0) - (a.deliveredAt?.toMillis() ?? 0),
+      );
       equipmentContractsLoading = false;
       equipmentContractsLoadError = '';
       updateEquipmentContractsPage();
@@ -2943,6 +2946,7 @@ async function handleEquipmentContractSave() {
       latestEquipmentContractId: contractRef.id,
       updatedAt: savedContract.deliveredAt,
     } : item);
+    updateEquipmentContractsPage();
     equipmentContractDraft = null;
     updateInventoryPage();
     showInventoryModal(renderEquipmentContractPreview(savedContract, false), 'equipment-contract');
