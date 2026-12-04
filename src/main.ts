@@ -12,6 +12,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -66,6 +67,7 @@ import {
   renderNewTicketDialog,
   renderTicketAssetSearchResults,
   renderTicketAssetSelection,
+  renderTicketCancellationDialog,
   renderTicketDetailDialog,
   renderTicketRows,
 } from './modules/ticket-view';
@@ -77,8 +79,10 @@ import {
   renderInventoryCustomSpecificationRow,
   renderInventoryDefinitionForm,
   renderInventoryDetailDialog,
+  renderInventoryArchiveDialog,
   renderInventoryPage,
   renderInventoryQrDialog,
+  renderInventoryRestoreDialog,
   renderInventoryScannerDialog,
   renderInventorySpecificationDefinitionRow,
   inventorySpecificationFieldsFromForm,
@@ -137,6 +141,7 @@ import {
 import {
   DEFAULT_TICKET_CATEGORIES,
   type InventoryAsset,
+  type InventoryArchiveFilter,
   type InventoryAttachment,
   type InventoryCategory,
   type InventoryHistoryEntry,
@@ -215,6 +220,7 @@ let inventoryLoading = false;
 let inventorySearch = '';
 let inventoryStatusFilter: InventoryStatus | '' = '';
 let inventoryCategoryFilter = '';
+let inventoryArchiveFilter: InventoryArchiveFilter = 'active';
 let pendingInventoryAssetId = '';
 let inventorySubscriptions: Unsubscribe[] = [];
 let inventorySubscriptionCompanyId = '';
@@ -1083,6 +1089,7 @@ function renderApp() {
               inventorySearch,
               inventoryStatusFilter,
               inventoryCategoryFilter,
+              inventoryArchiveFilter,
             )
             : activeView === 'settings' ? renderTicketSettings(
               ticketCategories,
@@ -1264,6 +1271,7 @@ function updateInventoryPage() {
     inventorySearch,
     inventoryStatusFilter,
     inventoryCategoryFilter,
+    inventoryArchiveFilter,
   );
 }
 
@@ -1281,6 +1289,7 @@ function showInventoryModal(content: string, layout: 'default' | 'form' | 'detai
 async function openInventoryAsset(id: string) {
   const storedAsset = inventoryAssets.find((item) => item.id === id);
   if (!storedAsset || !profile) return showToast('No tienes acceso a ese equipo o ya no existe.');
+  if (storedAsset.archivedAt && !isStaff()) return showToast('Este equipo fue retirado del inventario.');
   const asset = {
     ...storedAsset,
     categoryName: inventoryCategories.find((category) => category.id === storedAsset.categoryId)?.name
@@ -1360,6 +1369,8 @@ async function openInventoryQr(
   id: string,
   assetOverride?: Pick<InventoryAsset, 'id' | 'assetTag' | 'name'>,
 ) {
+  const storedAsset = inventoryAssets.find((item) => item.id === id);
+  if (storedAsset?.archivedAt) return showToast('No se puede generar un QR para un equipo retirado.');
   const asset = assetOverride ?? inventoryAssets.find((item) => item.id === id);
   if (!asset) return showToast('No se pudo identificar el equipo.');
   const assetUrl = `${window.location.origin}${window.location.pathname}${routeHref('inventory')}?asset=${encodeURIComponent(asset.id)}&company=${encodeURIComponent(profile?.companyId ?? '')}`;
@@ -2270,7 +2281,7 @@ async function handleInventoryAssetSave(form: HTMLFormElement) {
   if (!profile || !currentUser || !isStaff()) return;
   const assetId = form.dataset.assetId ?? '';
   const existing = assetId ? inventoryAssets.find((asset) => asset.id === assetId) : undefined;
-  if (assetId && !existing) return showToast('El equipo ya no está disponible para editar.');
+  if (assetId && (!existing || existing.archivedAt)) return showToast('El equipo ya no está disponible para editar.');
   const data = new FormData(form);
   const reportInput = form.querySelector<HTMLInputElement>('[name="inventoryReports"]');
   const reportFiles = Array.from(reportInput?.files ?? []);
@@ -2528,7 +2539,7 @@ async function handleInventoryLogSave(form: HTMLFormElement) {
     ...Array.from(form.querySelector<HTMLInputElement>('[name="inventoryImages"]')?.files ?? []),
     ...Array.from(form.querySelector<HTMLInputElement>('[name="inventoryHistoryReports"]')?.files ?? []),
   ];
-  if (!asset || !id || (type !== 'maintenance' && type !== 'inspection')
+  if (!asset || asset.archivedAt || !id || (type !== 'maintenance' && type !== 'inspection')
     || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !description || description.length > 500) {
     showToast('Revisa el tipo, fecha y detalle de la bitácora.');
     return;
@@ -2588,11 +2599,111 @@ async function handleInventoryLogSave(form: HTMLFormElement) {
   }
 }
 
+async function handleInventoryArchive(form: HTMLFormElement) {
+  if (!profile || !currentUser || !isStaff()) return;
+  const actorUid = currentUser.uid;
+  const actorName = profile.name;
+  const id = form.dataset.id ?? '';
+  const asset = inventoryAssets.find((item) => item.id === id);
+  const reason = String(new FormData(form).get('reason') ?? '').trim();
+  if (!asset || asset.archivedAt) return showToast('El equipo ya fue retirado o no está disponible.');
+  if (!reason || reason.length > 500) return showToast('Escribe un motivo de hasta 500 caracteres.');
+
+  setBusy(true);
+  try {
+    const assetRef = doc(db, 'companies', profile.companyId, 'inventoryAssets', id);
+    const historyRef = doc(collection(assetRef, 'history'));
+    const archivedAt = Timestamp.now();
+    const batch = writeBatch(db);
+    batch.update(assetRef, {
+      archivedAt: serverTimestamp(),
+      archivedByUid: actorUid,
+      archivedByName: actorName,
+      archiveReason: reason,
+      archiveEventId: historyRef.id,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(historyRef, {
+      type: 'archived',
+      description: reason,
+      actorUid,
+      actorName,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+    inventoryAssets = inventoryAssets.map((item) => item.id === id ? {
+      ...item,
+      archivedAt,
+      archivedByUid: actorUid,
+      archivedByName: actorName,
+      archiveReason: reason,
+      archiveEventId: historyRef.id,
+      updatedAt: archivedAt,
+    } : item);
+    root!.querySelector<HTMLDialogElement>('#modal')?.close();
+    updateInventoryPage();
+    showToast('Equipo retirado y registrado en su bitácora.');
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function handleInventoryRestore(form: HTMLFormElement) {
+  if (!profile || !currentUser || !isStaff()) return;
+  const id = form.dataset.id ?? '';
+  const asset = inventoryAssets.find((item) => item.id === id);
+  if (!asset?.archivedAt) return showToast('El equipo no está retirado o ya fue reintegrado.');
+
+  setBusy(true);
+  try {
+    const assetRef = doc(db, 'companies', profile.companyId, 'inventoryAssets', id);
+    const historyRef = doc(collection(assetRef, 'history'));
+    const restoredAt = Timestamp.now();
+    const batch = writeBatch(db);
+    batch.update(assetRef, {
+      archivedAt: deleteField(),
+      archivedByUid: deleteField(),
+      archivedByName: deleteField(),
+      archiveReason: deleteField(),
+      archiveEventId: deleteField(),
+      restoreEventId: historyRef.id,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(historyRef, {
+      type: 'restored',
+      description: 'Equipo reintegrado al inventario',
+      actorUid: currentUser.uid,
+      actorName: profile.name,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+    inventoryAssets = inventoryAssets.map((item) => {
+      if (item.id !== id) return item;
+      const restoredAsset = { ...item, restoreEventId: historyRef.id, updatedAt: restoredAt };
+      delete restoredAsset.archivedAt;
+      delete restoredAsset.archivedByUid;
+      delete restoredAsset.archivedByName;
+      delete restoredAsset.archiveReason;
+      delete restoredAsset.archiveEventId;
+      return restoredAsset;
+    });
+    root!.querySelector<HTMLDialogElement>('#modal')?.close();
+    updateInventoryPage();
+    showToast('Equipo reintegrado y registrado en su bitácora.');
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
 function selectTicketAsset(button: HTMLButtonElement) {
   if (!isStaff()) return showToast('Solo un administrador o agente puede vincular un equipo.');
   const section = button.closest<HTMLElement>('.ticket-equipment-link');
   const ticketId = section?.dataset.ticketId;
-  const asset = inventoryAssets.find((item) => item.id === button.dataset.id);
+  const asset = inventoryAssets.find((item) => item.id === button.dataset.id && !item.archivedAt);
   const linkedAssetField = section?.querySelector<HTMLInputElement>('[data-ticket-linked-asset-id]');
   const selectedAsset = section?.querySelector<HTMLElement>('[data-ticket-selected-asset]');
   const search = section?.querySelector<HTMLInputElement>('[data-ticket-asset-search]');
@@ -2624,11 +2735,11 @@ async function saveTicketAssetLink(button: HTMLButtonElement) {
   const ticket = tickets.find((item) => item.id === id);
   const section = button.closest<HTMLElement>('.ticket-equipment-link');
   const linkedAssetField = section?.querySelector<HTMLInputElement>('[data-ticket-linked-asset-id]');
-  if (!isStaff() || !currentUser || !id || !ticket || !linkedAssetField) {
+  if (!isStaff() || !currentUser || !id || !ticket || ticket.status === 'anulado' || !linkedAssetField) {
     return showToast('No tienes permiso para vincular un equipo.');
   }
   const linkedAssetId = linkedAssetField.value.trim();
-  if (linkedAssetId && !inventoryAssets.some((asset) => asset.id === linkedAssetId)) {
+  if (linkedAssetId && !inventoryAssets.some((asset) => asset.id === linkedAssetId && !asset.archivedAt)) {
     return showToast('El equipo seleccionado no está disponible en el inventario de tu empresa.');
   }
   if ((ticket.linkedAssetId ?? '') === linkedAssetId) {
@@ -2657,6 +2768,9 @@ async function saveTicketAssetLink(button: HTMLButtonElement) {
 async function scanTicketAsset(button: HTMLButtonElement) {
   if (!isStaff()) return showToast('Solo un administrador o agente puede vincular un equipo.');
   const id = button.dataset.id;
+  if (tickets.find((ticket) => ticket.id === id)?.status === 'anulado') {
+    return showToast('No se puede vincular un equipo a un tiquete anulado.');
+  }
   const section = button.closest<HTMLElement>('.ticket-equipment-link');
   const linkedAssetField = section?.querySelector<HTMLInputElement>('[data-ticket-linked-asset-id]');
   if (!id || !linkedAssetField) return showToast('No se pudo identificar el ticket.');
@@ -2822,6 +2936,9 @@ async function handleComment(form: HTMLFormElement) {
   const files = Array.from(attachmentInput?.files ?? []);
   const id = form.dataset.id;
   if (!id) return;
+  if (tickets.find((ticket) => ticket.id === id)?.status === 'anulado') {
+    return showToast('No se puede comentar en un tiquete anulado.');
+  }
   if (!text && !files.length) return showToast('Escribe un mensaje o adjunta un archivo.');
   if (text.length > 4000) return showToast('El mensaje no puede superar los 4000 caracteres.');
   if (files.length && (!supabaseStorage || !supabaseStorageBucket)) {
@@ -2992,7 +3109,7 @@ async function accessErrorReportAttachment(button: HTMLButtonElement, download: 
 async function updateTicketField(select: HTMLSelectElement) {
   const ticket = tickets.find((item) => item.id === select.dataset.id);
   const field = select.dataset.ticketField;
-  if (!ticket || !field || !isStaff() || !currentUser) return;
+  if (!ticket || ticket.status === 'anulado' || !field || !isStaff() || !currentUser) return;
   const value = select.value;
   if (field === 'status' && value === ticket.status) return;
   const update: {
@@ -3039,11 +3156,59 @@ async function updateTicketField(select: HTMLSelectElement) {
   }
 }
 
+async function handleTicketCancellation(form: HTMLFormElement) {
+  const id = form.dataset.id ?? '';
+  const ticket = tickets.find((item) => item.id === id);
+  const reason = String(new FormData(form).get('reason') ?? '').trim();
+  if (!ticket || !currentUser || !profile || !isStaff()) {
+    return showToast('No tienes permiso para anular este tiquete.');
+  }
+  if (ticket.status === 'anulado' || ticket.status === 'resuelto') {
+    return showToast('Este tiquete no se puede anular.');
+  }
+  if (!reason || reason.length > 1000) return showToast('Escribe un motivo de hasta 1000 caracteres.');
+
+  setBusy(true);
+  try {
+    const eventId = crypto.randomUUID();
+    await updateDoc(doc(db, 'tickets', id), {
+      status: 'anulado',
+      cancelledAt: serverTimestamp(),
+      cancelledByUid: currentUser.uid,
+      cancelledByName: profile.name,
+      cancellationReason: reason,
+      closedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      lastNotificationEventId: eventId,
+      lastNotificationEventType: 'statusChange',
+      lastNotificationActorUid: currentUser.uid,
+    });
+    let notificationFailed = false;
+    try {
+      await sendPlatformNotification('statusChange', id, { eventId });
+    } catch (error) {
+      notificationFailed = true;
+      console.error('Ticket was cancelled but its notification failed.', error);
+    }
+    ticketAssetDrafts.delete(id);
+    await loadTickets();
+    renderApp();
+    await renderTicketDetail(id);
+    showToast(notificationFailed
+      ? 'Tiquete anulado, pero no se pudo enviar el aviso.'
+      : 'Tiquete anulado y registrado.');
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    setBusy(false);
+  }
+}
+
 async function updateTicketAssignment(button: HTMLButtonElement) {
   const id = button.dataset.id;
   const ticket = tickets.find((item) => item.id === id);
   const editor = button.closest('.ticket-assignment-section');
-  if (!id || !ticket || !editor || !isStaff() || !currentUser) return;
+  if (!id || !ticket || ticket.status === 'anulado' || !editor || !isStaff() || !currentUser) return;
   const assignedToIds = [...new Set(Array.from(
     editor.querySelectorAll<HTMLInputElement>('[data-ticket-assignee-ids]:checked'),
     (input) => input.value,
@@ -3277,6 +3442,9 @@ root.addEventListener('submit', (event) => {
   if (form.id === 'inventory-asset-form') void handleInventoryAssetSave(form);
   if (form.id === 'inventory-definition-form') void handleInventoryDefinitionSave(form);
   if (form.id === 'inventory-log-form') void handleInventoryLogSave(form);
+  if (form.id === 'inventory-archive-form') void handleInventoryArchive(form);
+  if (form.id === 'inventory-restore-form') void handleInventoryRestore(form);
+  if (form.id === 'ticket-cancel-form') void handleTicketCancellation(form);
   if (form.id === 'invite-form') void handleInvite(form);
   if (form.id === 'user-department-form') void handleUserDepartmentSave(form);
   if (form.id === 'comment-form') void handleComment(form);
@@ -3501,6 +3669,10 @@ root.addEventListener('change', (event) => {
     inventoryCategoryFilter = target.value;
     updateInventoryPage();
   }
+  if (target.id === 'inventory-archive-filter') {
+    inventoryArchiveFilter = target.value as InventoryArchiveFilter;
+    updateInventoryPage();
+  }
   if (target.matches('[data-inventory-category]')) {
     const form = target.closest<HTMLFormElement>('#inventory-asset-form');
     if (form) updateInventorySpecificationFields(form, inventoryCategories);
@@ -3631,6 +3803,13 @@ root.addEventListener('click', async (event) => {
     await accessErrorReportAttachment(button, true);
   } else if (action === 'save-ticket-assignment') {
     await updateTicketAssignment(button);
+  } else if (action === 'cancel-ticket') {
+    const ticket = tickets.find((item) => item.id === button.dataset.id);
+    if (!ticket || !isStaff()) return showToast('No tienes permiso para anular este tiquete.');
+    if (ticket.status === 'anulado' || ticket.status === 'resuelto') {
+      return showToast('Este tiquete no se puede anular.');
+    }
+    showInventoryModal(renderTicketCancellationDialog(ticket));
   } else if (action === 'select-ticket-asset') {
     selectTicketAsset(button);
   } else if (action === 'clear-ticket-asset-link') {
@@ -3649,6 +3828,16 @@ root.addEventListener('click', async (event) => {
     await openInventoryAsset(button.dataset.id);
   } else if (action === 'inventory-qr' && button.dataset.id) {
     await openInventoryQr(button.dataset.id);
+  } else if (action === 'inventory-archive' && button.dataset.id) {
+    if (!isStaff()) return showToast('Solo un administrador o agente puede retirar equipos.');
+    const asset = inventoryAssets.find((item) => item.id === button.dataset.id);
+    if (!asset || asset.archivedAt) return showToast('El equipo ya fue retirado o no está disponible.');
+    showInventoryModal(renderInventoryArchiveDialog(asset));
+  } else if (action === 'inventory-restore' && button.dataset.id) {
+    if (!isStaff()) return showToast('Solo un administrador o agente puede reintegrar equipos.');
+    const asset = inventoryAssets.find((item) => item.id === button.dataset.id);
+    if (!asset?.archivedAt) return showToast('El equipo no está retirado o ya fue reintegrado.');
+    showInventoryModal(renderInventoryRestoreDialog(asset));
   } else if (action === 'inventory-scan') {
     await openInventoryScanner();
   } else if (action === 'inventory-stop-scan') {
@@ -3678,7 +3867,7 @@ root.addEventListener('click', async (event) => {
   } else if (action === 'inventory-edit' && button.dataset.id) {
     if (!isStaff()) return showToast('No tienes permiso para editar equipos.');
     const asset = inventoryAssets.find((item) => item.id === button.dataset.id);
-    if (asset) {
+    if (asset && !asset.archivedAt) {
       showInventoryModal(
         renderInventoryAssetForm(inventoryCategories, inventoryLocations, users, asset, Boolean(supabaseStorage && supabaseStorageBucket)),
         'form',

@@ -1,7 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 
 export type Role = 'admin' | 'agent' | 'user';
-export type TicketStatus = 'abierto' | 'progreso' | 'revision' | 'resuelto';
+export type TicketStatus = 'abierto' | 'progreso' | 'revision' | 'resuelto' | 'anulado';
 export type Priority = 'baja' | 'media' | 'alta' | 'critica';
 
 export interface UserProfile {
@@ -78,6 +78,10 @@ export interface Ticket {
   assignedToIds?: string[];
   assignedTeamIds?: string[];
   linkedAssetId?: string | null;
+  cancelledAt?: Timestamp | null;
+  cancelledByUid?: string;
+  cancelledByName?: string;
+  cancellationReason?: string;
   createdAt: Timestamp | null;
   dueDate: string;
   updatedAt: Timestamp | null;
@@ -110,6 +114,7 @@ export interface TicketRoutingRule {
 export type TicketRoutingMap = Record<string, Record<string, Record<string, TicketRoutingRule>>>;
 
 export type InventoryStatus = 'available' | 'assigned' | 'maintenance' | 'repair' | 'retired' | 'lost';
+export type InventoryArchiveFilter = 'active' | 'archived' | 'all';
 export type InventorySpecificationType = 'text' | 'number' | 'date' | 'checkbox';
 
 export interface InventorySpecificationField {
@@ -142,6 +147,12 @@ export interface InventoryAsset {
   createdByName: string;
   createdAt: Timestamp | null;
   updatedAt: Timestamp | null;
+  archivedAt?: Timestamp | null;
+  archivedByUid?: string;
+  archivedByName?: string;
+  archiveReason?: string;
+  archiveEventId?: string;
+  restoreEventId?: string;
 }
 
 export interface InventoryCategory {
@@ -161,7 +172,7 @@ export interface InventoryLocation {
 
 export interface InventoryHistoryEntry {
   id: string;
-  type: 'created' | 'updated' | 'maintenance' | 'inspection' | 'category';
+  type: 'created' | 'updated' | 'maintenance' | 'inspection' | 'category' | 'archived' | 'restored';
   description: string;
   attachments?: InventoryAttachment[];
   actorUid: string;
@@ -207,6 +218,7 @@ export const STATUS_LABELS: Record<TicketStatus, string> = {
   progreso: 'En progreso',
   revision: 'En revisión',
   resuelto: 'Resuelto',
+  anulado: 'Anulado',
 };
 
 export const PRIORITY_LABELS: Record<Priority, string> = {

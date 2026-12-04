@@ -4,8 +4,8 @@ import { createServer } from 'vite';
 
 const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 const [
-  { renderTicketAssetSearchResults, renderTicketDetailDialog, renderTicketRows },
-  { renderInventoryDetailDialog },
+  { renderTicketAssetSearchResults, renderTicketCancellationDialog, renderTicketDetailDialog, renderTicketRows },
+  { renderInventoryArchiveDialog, renderInventoryDetailDialog, renderInventoryPage, renderInventoryRestoreDialog },
   { companyTicketCode, ticketDisplayNumber },
 ] = await Promise.all([
   vite.ssrLoadModule('/src/modules/ticket-view.ts'),
@@ -91,6 +91,24 @@ test('requesters see ticket status and assignments as read-only', () => {
   assert.match(markup, /Laptop/);
 });
 
+test('cancelled tickets are terminal and display the cancellation audit', () => {
+  const cancelledTicket = {
+    ...ticket,
+    status: 'anulado',
+    cancelledByName: 'Agent',
+    cancellationReason: 'Solicitud duplicada',
+  };
+  const markup = renderTicketDetailDialog(cancelledTicket, [], options, true);
+
+  assert.match(markup, /Tiquete anulado por Agent/);
+  assert.match(markup, /Solicitud duplicada/);
+  assert.match(markup, /La conversación está cerrada/);
+  assert.doesNotMatch(markup, /data-ticket-field=/);
+  assert.doesNotMatch(markup, /data-action="cancel-ticket"/);
+  assert.doesNotMatch(markup, /id="comment-form"/);
+  assert.match(renderTicketCancellationDialog(ticket), /name="reason"[^>]*required/);
+});
+
 test('equipment expediente lists linked tickets with an action to open each one', () => {
   const asset = {
     id: 'asset-1',
@@ -144,6 +162,70 @@ test('equipment search matches serial numbers and returns selectable results', (
 
   assert.match(markup, /select-ticket-asset/);
   assert.match(markup, /IT-A1B2C3D4/);
+});
+
+test('archived equipment is excluded from active listings and ticket search', () => {
+  const activeAsset = {
+    id: 'active-asset',
+    assetTag: 'IT-A1B2C3D4',
+    name: 'Laptop',
+    categoryId: 'category-1',
+    categoryName: 'Portátil',
+    manufacturer: 'Example',
+    model: 'Model 1',
+    serialNumber: 'SN-123',
+    status: 'available',
+    assignedToUid: null,
+    assignedToName: null,
+    locationId: '',
+    locationName: '',
+    purchaseDate: '',
+    lastMaintenanceDate: '',
+    lastInspectionDate: '',
+    notes: '',
+    specifications: {},
+    createdByUid: 'agent',
+    createdByName: 'Agent',
+    createdAt: null,
+    updatedAt: null,
+  };
+  const archivedAsset = {
+    ...activeAsset,
+    id: 'archived-asset',
+    assetTag: 'IT-11223344',
+    name: 'Archived laptop',
+    archivedAt: { toDate: () => new Date() },
+    archiveReason: 'Fuera de servicio',
+    archivedByName: 'Agent',
+  };
+
+  const activeMarkup = renderInventoryPage([activeAsset, archivedAsset], [], [], 'agent', true);
+  const archivedMarkup = renderInventoryPage(
+    [activeAsset, archivedAsset],
+    [],
+    [],
+    'agent',
+    true,
+    '',
+    false,
+    '',
+    '',
+    '',
+    'archived',
+  );
+  assert.match(activeMarkup, /Laptop/);
+  assert.doesNotMatch(activeMarkup, /Archived laptop/);
+  assert.match(archivedMarkup, /Archived laptop/);
+  assert.match(archivedMarkup, /data-action="inventory-detail"/);
+  assert.doesNotMatch(renderTicketAssetSearchResults([archivedAsset], 'Archived'), /select-ticket-asset/);
+
+  const detailMarkup = renderInventoryDetailDialog(archivedAsset, [], true, false);
+  assert.match(detailMarkup, /Fuera de servicio/);
+  assert.match(detailMarkup, /data-action="inventory-restore"/);
+  assert.doesNotMatch(detailMarkup, /data-action="inventory-edit"/);
+  assert.doesNotMatch(detailMarkup, /id="inventory-log-form"/);
+  assert.match(renderInventoryArchiveDialog(activeAsset), /name="reason"[^>]*required/);
+  assert.match(renderInventoryRestoreDialog(archivedAsset), /La bitácora conservará/);
 });
 
 test('ticket codes use company initials and a six-digit tenant-local sequence', () => {

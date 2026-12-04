@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
+import { collection, deleteField, doc, getDoc, getDocs, orderBy, query, runTransaction, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 const projectId = 'demo-cenit-rules';
 let testEnvironment;
@@ -437,6 +437,81 @@ test('requires valid notification event markers for ticket status and assignment
   }));
 });
 
+test('allows an audited ticket cancellation once and blocks later changes and comments', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'tickets/cancellable'), {
+        companyId: '1234',
+        status: 'abierto',
+        priority: 'media',
+        createdBy: 'agent-1234',
+      }),
+      setDoc(doc(db, 'tickets/already-resolved'), {
+        companyId: '1234',
+        status: 'resuelto',
+        priority: 'media',
+      }),
+      setDoc(doc(db, 'tickets/missing-reason'), {
+        companyId: '1234',
+        status: 'abierto',
+        priority: 'media',
+      }),
+    ]);
+  });
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const cancellation = {
+    status: 'anulado',
+    cancelledAt: serverTimestamp(),
+    cancelledByUid: 'agent-1234',
+    cancelledByName: 'Agent Example',
+    cancellationReason: 'Solicitud duplicada',
+    closedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    lastNotificationEventId: 'c0a80123-4567-489a-8abc-0123456789ab',
+    lastNotificationEventType: 'statusChange',
+    lastNotificationActorUid: 'agent-1234',
+  };
+
+  await assertSucceeds(updateDoc(doc(agent, 'tickets/cancellable'), cancellation));
+  await assertFails(updateDoc(doc(agent, 'tickets/cancellable'), {
+    status: 'abierto',
+    closedAt: null,
+    updatedAt: serverTimestamp(),
+    lastNotificationEventId: 'c0a80123-4567-489a-8abc-0123456789ac',
+    lastNotificationEventType: 'statusChange',
+    lastNotificationActorUid: 'agent-1234',
+  }));
+  await assertFails(setDoc(doc(agent, 'tickets/cancellable/comments/new-comment'), {
+    authorId: 'agent-1234',
+    authorName: 'Agent Example',
+    text: 'Comentario posterior',
+    createdAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(agent, 'tickets/already-resolved'), cancellation));
+  await assertFails(updateDoc(doc(agent, 'tickets/already-resolved'), {
+    status: 'anulado',
+    cancelledAt: serverTimestamp(),
+    cancelledByUid: 'agent-1234',
+    cancelledByName: 'Agent Example',
+    cancellationReason: '   ',
+    closedAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    lastNotificationEventId: 'c0a80123-4567-489a-8abc-0123456789ab',
+    lastNotificationEventType: 'statusChange',
+    lastNotificationActorUid: 'agent-1234',
+  }));
+  await assertFails(updateDoc(doc(agent, 'tickets/missing-reason'), {
+    ...cancellation,
+    lastNotificationEventId: 'c0a80123-4567-489a-8abc-0123456789ad',
+    cancellationReason: '   ',
+  }));
+});
+
 test('allows staff to link tickets only to equipment in their company', async () => {
   await testEnvironment.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
@@ -617,6 +692,11 @@ test('allows scoped inventory reports and history files, and rejects invalid att
     await Promise.all([
       setDoc(doc(db, 'companies/1234/inventoryCategories/category-1'), { active: true }),
       setDoc(doc(db, 'companies/1234/inventoryLocations/location-1'), { active: true }),
+      setDoc(doc(db, 'tickets/ticket-archive'), {
+        companyId: '1234',
+        status: 'abierto',
+        priority: 'media',
+      }),
     ]);
   });
   const agent = testEnvironment.authenticatedContext('agent-1234', {
@@ -733,4 +813,63 @@ test('allows scoped inventory reports and history files, and rejects invalid att
       }],
     },
   ));
+
+  const assetRef = doc(agent, 'companies/1234/inventoryAssets/asset-123');
+  await assertFails(updateDoc(assetRef, {
+    archivedAt: serverTimestamp(),
+    archivedByUid: 'agent-1234',
+    archivedByName: 'Agent Example',
+    archiveReason: 'Retirado por reemplazo',
+    archiveEventId: 'missing-event',
+    updatedAt: serverTimestamp(),
+  }));
+  const archiveId = 'entry-archive';
+  const archiveBatch = writeBatch(agent);
+  archiveBatch.update(assetRef, {
+    archivedAt: serverTimestamp(),
+    archivedByUid: 'agent-1234',
+    archivedByName: 'Agent Example',
+    archiveReason: 'Retirado por reemplazo',
+    archiveEventId: archiveId,
+    updatedAt: serverTimestamp(),
+  });
+  archiveBatch.set(doc(agent, `companies/1234/inventoryAssets/asset-123/history/${archiveId}`), {
+    type: 'archived',
+    description: 'Retirado por reemplazo',
+    actorUid: 'agent-1234',
+    actorName: 'Agent Example',
+    createdAt: serverTimestamp(),
+  });
+  await assertSucceeds(archiveBatch.commit());
+  await assertFails(updateDoc(assetRef, {
+    archiveReason: 'Motivo modificado',
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(agent, 'tickets/ticket-archive'), {
+    linkedAssetId: 'asset-123',
+    updatedAt: serverTimestamp(),
+  }));
+  const restoreId = 'entry-restore';
+  const restoreBatch = writeBatch(agent);
+  restoreBatch.update(assetRef, {
+    archivedAt: deleteField(),
+    archivedByUid: deleteField(),
+    archivedByName: deleteField(),
+    archiveReason: deleteField(),
+    archiveEventId: deleteField(),
+    restoreEventId: restoreId,
+    updatedAt: serverTimestamp(),
+  });
+  restoreBatch.set(doc(agent, `companies/1234/inventoryAssets/asset-123/history/${restoreId}`), {
+    type: 'restored',
+    description: 'Equipo reintegrado al inventario',
+    actorUid: 'agent-1234',
+    actorName: 'Agent Example',
+    createdAt: serverTimestamp(),
+  });
+  await assertSucceeds(restoreBatch.commit());
+  await assertSucceeds(updateDoc(doc(agent, 'tickets/ticket-archive'), {
+    linkedAssetId: 'asset-123',
+    updatedAt: serverTimestamp(),
+  }));
 });

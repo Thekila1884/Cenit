@@ -28,6 +28,7 @@ function ticketDetails(ticket, ticketId, companyName, companyId) {
     progreso: 'En progreso',
     revision: 'En revisión',
     resuelto: 'Resuelto',
+    anulado: 'Anulado',
   };
   const priorityLabels = {
     baja: 'Baja',
@@ -45,6 +46,9 @@ function ticketDetails(ticket, ticketId, companyName, companyId) {
     ...(category ? [{ label: 'Categoría', value: category }] : []),
     ...(priorityLabels[ticket.priority] ? [{ label: 'Prioridad', value: priorityLabels[ticket.priority] }] : []),
     ...(statusLabels[ticket.status] ? [{ label: 'Estado', value: statusLabels[ticket.status] }] : []),
+    ...(ticket.status === 'anulado' && typeof ticket.cancellationReason === 'string'
+      ? [{ label: 'Motivo de anulación', value: ticket.cancellationReason }]
+      : []),
     ...(typeof ticket.dueDate === 'string' && ticket.dueDate
       ? [{ label: 'Fecha límite', value: ticket.dueDate }]
       : []),
@@ -152,7 +156,11 @@ export default async function handler(request, response) {
           progreso: 'En progreso',
           revision: 'En revisión',
           resuelto: 'Resuelto',
+          anulado: 'Anulado',
         }[String(ticket.status)] ?? 'Actualizado')}.`;
+      if (ticket.status === 'anulado' && typeof ticket.cancellationReason === 'string') {
+        emailDetails.push({ label: 'Motivo de anulación', value: ticket.cancellationReason });
+      }
       if (eventType === 'assignment') {
         const peopleCount = Array.isArray(ticket.assignedToIds) ? ticket.assignedToIds.length : 0;
         const teamsCount = Array.isArray(ticket.assignedTeamIds) ? ticket.assignedTeamIds.length : 0;

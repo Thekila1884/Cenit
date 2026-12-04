@@ -32,7 +32,7 @@ export function renderTicketAssetSearchResults(assets: InventoryAsset[], search:
   if (!normalizedSearch) {
     return '<p class="ticket-asset-search-hint">Busca por etiqueta, nombre, categoría o número de serie.</p>';
   }
-  const matches = assets.filter((asset) => [
+  const matches = assets.filter((asset) => !asset.archivedAt && [
     asset.assetTag,
     asset.name,
     asset.categoryName,
@@ -130,7 +130,8 @@ export function renderTicketDetailDialog(
   const assignmentSummary = [...new Set([...assignedTeamNames, ...assigneeNames])];
   const selectedAssigneeIds = ticketDirectAssigneeIds(ticket);
   const supportUsers = options.users.filter((user) => user.active && user.role !== 'user');
-  const selectedAsset = options.assets.find((asset) => asset.id === options.linkedAssetId);
+  const selectedAsset = options.assets.find((asset) => asset.id === options.linkedAssetId && !asset.archivedAt);
+  const canEdit = options.isStaff && ticket.status !== 'anulado';
   const dueDate = ticket.dueDate ? new Date(`${ticket.dueDate}T00:00:00`) : null;
   const dueDateLabel = dueDate && !Number.isNaN(dueDate.getTime())
     ? dueDate.toLocaleDateString('es', { dateStyle: 'long' })
@@ -145,6 +146,9 @@ export function renderTicketDetailDialog(
             <h2>${escapeHtml(ticket.title)}</h2>
             <p class="ticket-requester-line">Solicitado por <strong>${escapeHtml(ticket.createdByName)}</strong>${requesterEmail ? ` · <a href="mailto:${escapeHtml(requesterEmail)}">${escapeHtml(requesterEmail)}</a>` : ''}</p>
           </div>
+          ${options.isStaff && ticket.status !== 'anulado' && ticket.status !== 'resuelto'
+            ? `<button class="button danger compact-button" type="button" data-action="cancel-ticket" data-id="${escapeHtml(ticket.id)}">Anular tiquete</button>`
+            : ''}
           <button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button>
         </div>
         <section class="ticket-description-card">
@@ -154,8 +158,8 @@ export function renderTicketDetailDialog(
         <section class="ticket-overview-section">
           <div class="ticket-section-heading"><div><h3>Datos de la solicitud</h3><p>Estado, prioridad y seguimiento</p></div></div>
           <div class="detail-grid">
-            <div><small>Estado</small>${options.isStaff ? `<select data-ticket-field="status" data-id="${escapeHtml(ticket.id)}">${Object.entries(STATUS_LABELS).map(([key, label]) => `<option value="${key}" ${ticket.status === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : `<span class="badge status-${ticket.status}">${STATUS_LABELS[ticket.status]}</span>`}</div>
-            <div><small>Prioridad</small>${options.isStaff ? `<select data-ticket-field="priority" data-id="${escapeHtml(ticket.id)}">${Object.entries(PRIORITY_LABELS).map(([key, label]) => `<option value="${key}" ${ticket.priority === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : `<span class="badge priority-${ticket.priority}">${PRIORITY_LABELS[ticket.priority]}</span>`}</div>
+            <div><small>Estado</small>${canEdit ? `<select data-ticket-field="status" data-id="${escapeHtml(ticket.id)}">${Object.entries(STATUS_LABELS).filter(([key]) => key !== 'anulado').map(([key, label]) => `<option value="${key}" ${ticket.status === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : `<span class="badge status-${ticket.status}">${STATUS_LABELS[ticket.status]}</span>`}</div>
+            <div><small>Prioridad</small>${canEdit ? `<select data-ticket-field="priority" data-id="${escapeHtml(ticket.id)}">${Object.entries(PRIORITY_LABELS).map(([key, label]) => `<option value="${key}" ${ticket.priority === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : `<span class="badge priority-${ticket.priority}">${PRIORITY_LABELS[ticket.priority]}</span>`}</div>
             <div><small>Categoría</small><strong>${escapeHtml(ticket.category || '—')}</strong></div>
             <div><small>Tipo</small><strong>${escapeHtml(ticket.categoryType || '—')}</strong></div>
             <div><small>Falla</small><strong>${escapeHtml(ticket.issue || '—')}</strong></div>
@@ -165,8 +169,13 @@ export function renderTicketDetailDialog(
             ${!options.isStaff ? `<div class="ticket-readonly-assignment"><small>Responsables</small><strong>${escapeHtml(assignmentSummary.join(', ') || assignee?.name || 'Sin asignar')}</strong></div>` : ''}
             ${!options.isStaff ? `<div class="ticket-readonly-asset"><small>Equipo vinculado</small><strong>${escapeHtml(selectedAsset ? `${selectedAsset.assetTag} · ${selectedAsset.name}` : ticket.linkedAssetId ? `ID ${ticket.linkedAssetId}` : 'Sin equipo vinculado')}</strong></div>` : ''}
           </div>
+          ${ticket.status === 'anulado' ? `<section class="ticket-cancellation-notice">
+            <strong>Tiquete anulado${ticket.cancelledByName ? ` por ${escapeHtml(ticket.cancelledByName)}` : ''}</strong>
+            <small>${ticket.cancelledAt ? escapeHtml(options.formatDate(ticket.cancelledAt)) : 'Fecha no disponible'}</small>
+            <p>${escapeHtml(ticket.cancellationReason || 'No se registró un motivo.')}</p>
+          </section>` : ''}
         </section>
-        ${options.isStaff ? `
+        ${canEdit ? `
           <section class="ticket-equipment-link" data-ticket-id="${escapeHtml(ticket.id)}" aria-label="Vincular equipo al ticket">
             <div class="ticket-section-heading"><div><h3>Equipo vinculado</h3><p>El equipo seleccionado aparecerá en su expediente.</p></div></div>
             ${options.linkedAssetLoadError ? `<p class="notice error" role="alert">No se pudo cargar el inventario. ${escapeHtml(options.linkedAssetLoadError)}</p>` : ''}
@@ -179,7 +188,7 @@ export function renderTicketDetailDialog(
             <div data-ticket-selected-asset>${renderTicketAssetSelection(selectedAsset, options.linkedAssetId, true)}</div>
             <div class="ticket-equipment-link-actions"><small>Busca el equipo o escanea su QR; confirma para guardar el vínculo.</small><button class="button primary" type="button" data-action="save-ticket-asset-link" data-id="${escapeHtml(ticket.id)}" ${options.linkedAssetLoadError ? 'disabled' : ''}>Guardar vínculo</button></div>
           </section>` : ''}
-        ${options.isStaff ? `
+        ${canEdit ? `
           <section class="ticket-assignment-section" aria-label="Asignar responsables">
             <div class="ticket-section-heading"><div><h3>Asignación</h3><p>Marca uno o varios equipos y colaboradores.</p></div><span class="assignment-summary">${assignmentSummary.length ? `${assignmentSummary.length} responsable${assignmentSummary.length === 1 ? '' : 's'}` : 'Sin asignar'}</span></div>
             <div class="ticket-assignment-groups">
@@ -212,9 +221,9 @@ export function renderTicketDetailDialog(
                 <li><button class="attachment-open" type="button" data-action="open-ticket-attachment" data-ticket-id="${escapeHtml(ticket.id)}" data-comment-id="${escapeHtml(comment.id)}" data-path="${escapeHtml(attachment.path)}" aria-label="Abrir ${escapeHtml(attachment.name)} en una pestaña nueva" ${attachmentsAvailable ? '' : 'disabled'}>
                   <span aria-hidden="true">↗</span><strong>${escapeHtml(attachment.name)}</strong><small>${formatAttachmentSize(attachment.size)}</small>
                 </button></li>`).join('')}</ul>` : ''}
-            </article>`).join('') : '<p class="ticket-chat-empty">Aún no hay mensajes. Inicia la conversación.</p>'}
+            </article>`).join('') : `<p class="ticket-chat-empty">${ticket.status === 'anulado' ? 'No hay mensajes en este tiquete anulado.' : 'Aún no hay mensajes. Inicia la conversación.'}</p>`}
         </div>
-        <form id="comment-form" class="ticket-chat-composer" data-id="${escapeHtml(ticket.id)}">
+        ${ticket.status === 'anulado' ? '<p class="ticket-cancellation-chat-notice">La conversación está cerrada porque el tiquete fue anulado.</p>' : `<form id="comment-form" class="ticket-chat-composer" data-id="${escapeHtml(ticket.id)}">
           <textarea name="comment" rows="2" maxlength="4000" aria-label="Mensaje" placeholder="Escribe un mensaje…"></textarea>
           <div class="chat-composer-actions">
             <label class="attachment-picker ${attachmentsAvailable ? '' : 'attachment-picker-disabled'}">
@@ -225,9 +234,19 @@ export function renderTicketDetailDialog(
           </div>
           <small class="attachment-help">${attachmentsAvailable ? 'Hasta 5 archivos · 20 MB por archivo' : 'Adjuntos no configurados en este proyecto'}</small>
           <div class="selected-attachments" aria-live="polite"></div>
-        </form>
+        </form>`}
       </aside>
     </div>`;
+}
+
+export function renderTicketCancellationDialog(ticket: Ticket) {
+  return `
+    <form id="ticket-cancel-form" class="dialog-content" data-id="${escapeHtml(ticket.id)}">
+      <div class="dialog-heading"><div><p class="eyebrow">ANULAR TIQUETE</p><h2>Confirmar anulación</h2></div><button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button></div>
+      <p>La anulación es definitiva. El tiquete y su historial se conservarán.</p>
+      <label>Motivo<textarea name="reason" rows="4" maxlength="1000" required placeholder="Explica por qué se anula este tiquete."></textarea></label>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-action="close-modal">Cancelar</button><button class="button danger" type="submit">Anular tiquete</button></div>
+    </form>`;
 }
 
 export function renderTicketAssetSelection(asset: InventoryAsset | undefined, assetId: string, editable: boolean) {

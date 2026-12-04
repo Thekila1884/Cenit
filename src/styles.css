@@ -16,7 +16,6 @@
   --red: #c54139;
   --surface: #202b3a;
 }
-
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 320px; min-height: 100vh; background: #151d28; }
 button, input, select, textarea { font: inherit; }
@@ -248,6 +247,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .inventory-asset-list { overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .inventory-asset-row { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .inventory-asset-row:last-child { border-bottom: 0; }
+.inventory-archived-badge { padding: 5px 8px; border-radius: 999px; color: #a52e32; background: #fde9e8; font-size: 10px; font-weight: 700; }
+.inventory-archived-notice { display: grid; gap: 6px; padding: 14px; border: 1px solid #e6a3a0; border-radius: 9px; color: #7d2428; background: #fff1f0; }
+.inventory-archived-notice small { color: #8d4a4b; font-size: 11px; }
+.inventory-archived-notice p { margin: 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .inventory-asset-summary { display: grid; min-width: 0; grid-template-columns: 100px minmax(120px, 1fr) minmax(125px, auto) minmax(140px, .75fr); align-items: center; gap: 14px; padding: 8px; border: 0; border-radius: 7px; color: var(--ink); background: transparent; text-align: left; }
 .inventory-asset-summary:hover { background: #2a384b; }
 .inventory-asset-tag { color: #b7c8e4; font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -327,12 +330,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .inventory-attachment-open:hover, .inventory-attachment-download:hover { border-color: #8294ae; background: #33445b; }
 .inventory-history { display: grid; gap: 12px; }
 .inventory-history ol { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
-.inventory-history li { position: relative; display: grid; grid-template-columns: 14px 1fr; gap: 10px; padding: 0 0 16px; }
-.inventory-history li:not(:last-child)::after { position: absolute; top: 13px; bottom: 0; left: 5px; width: 1px; background: #465870; content: ""; }
+.inventory-history > ol > li { position: relative; display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 10px; padding: 0 0 16px; }
+.inventory-history > ol > li:not(:last-child)::after { position: absolute; top: 13px; bottom: 0; left: 5px; width: 1px; background: #465870; content: ""; }
 .inventory-history-dot { z-index: 1; width: 11px; height: 11px; margin-top: 2px; border: 2px solid #9aafff; border-radius: 50%; background: #202b3a; }
-.inventory-history li div { display: grid; gap: 4px; }
-.inventory-history li strong { font-size: 12px; font-weight: 500; }
-.inventory-history li small { color: var(--muted); font-size: 10px; }
+.inventory-history > ol > li > div { display: grid; min-width: 0; gap: 4px; }
+.inventory-history > ol > li > div > strong { font-size: 12px; font-weight: 500; }
+.inventory-history > ol > li > div > small { color: var(--muted); font-size: 10px; }
 .inventory-qr-dialog { justify-items: center; text-align: center; }
 .inventory-qr-dialog .dialog-heading { width: 100%; align-items: start; text-align: left; }
 .inventory-qr-dialog > img { width: min(280px, 100%); border-radius: 8px; background: white; }
@@ -392,6 +395,8 @@ h3 { font-size: 16px; }
 .button:disabled { cursor: wait; opacity: .65; }
 .button.primary { color: white; background: var(--blue); }
 .button.primary:hover:not(:disabled) { background: #183be4; }
+.button.danger { border-color: #d65b5b; color: white; background: #c94141; }
+.button.danger:hover:not(:disabled) { border-color: #b83434; background: #b83434; }
 .button.secondary { border-color: var(--line); color: #3c4854; background: white; }
 .button.secondary:hover { border-color: #b7c1cb; }
 .toolbar { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
@@ -419,6 +424,7 @@ h3 { font-size: 16px; }
 .status-progreso { color: #986411; background: #fff4dc; }
 .status-revision { color: #7547a8; background: #f5edff; }
 .status-resuelto { color: #147551; background: #e8f7ef; }
+.status-anulado { color: #a52e32; background: #fde9e8; }
 .priority-baja { color: #65717a; background: #f1f3f4; }
 .priority-media { color: #3d58c9; background: #eff2ff; }
 .priority-alta { color: #a45b0c; background: #fff2dd; }
@@ -447,6 +453,10 @@ tbody tr:last-child td { border-bottom: 0; }
 .ticket-detail-title h2 { margin: 5px 0 8px; overflow-wrap: anywhere; font-size: clamp(22px, 2.2vw, 30px); line-height: 1.2; }
 .ticket-requester-line { margin: 0; color: var(--muted); font-size: 12px; }
 .ticket-requester-line strong { color: var(--ink); }
+.ticket-cancellation-notice { display: grid; gap: 5px; margin-top: 16px; padding: 14px; border: 1px solid #e6a3a0; border-radius: 9px; color: #7d2428; background: #fff1f0; }
+.ticket-cancellation-notice small { color: #8d4a4b; font-size: 11px; }
+.ticket-cancellation-notice p { margin: 0; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }
+.ticket-cancellation-chat-notice { margin: 0; padding: 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .ticket-requester-line a { color: #a7b9ff; text-decoration: none; }
 .ticket-requester-line a:hover { text-decoration: underline; }
 .ticket-description-card, .ticket-overview-section, .ticket-assignment-section, .ticket-equipment-link { min-width: 0; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: #1b2634; }
@@ -861,6 +871,13 @@ tbody tr:last-child td { border-bottom: 0; }
   background: #293648;
 }
 .button.secondary:hover { border-color: #8294ae; background: #33445b; }
+.app-shell .button.danger, .modal .button.danger { border-color: #e56565; color: #fff; background: #bf3d3d; }
+.app-shell .button.danger:hover:not(:disabled), .modal .button.danger:hover:not(:disabled) { background: #a92f2f; }
+.app-shell .ticket-cancellation-notice, .modal .inventory-archived-notice { border-color: #753b43; color: #ffd5d5; background: #39262d; }
+.app-shell .ticket-cancellation-notice small, .modal .inventory-archived-notice small { color: #e3a9aa; }
+.app-shell .ticket-cancellation-chat-notice { border-color: #344255; color: #b0bdd0; }
+.app-shell .inventory-archived-badge { color: #ffd5d5; background: #503039; }
+.app-shell .status-anulado { color: #ffd5d5; background: #503039; }
 .search, .toolbar select, .detail-grid select,
 .form-stack input, .dialog-content input, .dialog-content select, .dialog-content textarea,
 .ticket-chat-composer textarea, .company-create-card input {

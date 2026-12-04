@@ -10,6 +10,7 @@ import {
 import { PRIORITY_LABELS, STATUS_LABELS } from '../types';
 import type {
   InventoryAsset,
+  InventoryArchiveFilter,
   InventoryAttachment,
   InventoryCategory,
   InventoryHistoryEntry,
@@ -28,6 +29,12 @@ export const INVENTORY_STATUS_LABELS: Record<InventoryStatus, string> = {
   repair: 'En reparación',
   retired: 'Retirado',
   lost: 'Extraviado',
+};
+
+export const INVENTORY_ARCHIVE_FILTER_LABELS: Record<InventoryArchiveFilter, string> = {
+  active: 'Equipos activos',
+  archived: 'Equipos retirados',
+  all: 'Todos los equipos',
 };
 
 const specificationValuesByForm = new WeakMap<HTMLFormElement, {
@@ -97,7 +104,8 @@ function renderInventoryAssetRows(
         <span class="inventory-status inventory-status-${asset.status}">${INVENTORY_STATUS_LABELS[asset.status]}</span>
         <span class="inventory-asset-meta"><strong>${escapeHtml(asset.assignedToName || 'Sin asignar')}</strong><small>${escapeHtml((locations.find((location) => location.id === asset.locationId)?.name ?? asset.locationName) || 'Sin ubicación')}</small></span>
       </button>
-      <button class="inventory-qr-button" type="button" data-action="inventory-qr" data-id="${escapeHtml(asset.id)}" aria-label="Ver QR de ${escapeHtml(asset.name)}">QR</button>
+      ${asset.archivedAt ? '<span class="inventory-archived-badge">Retirado</span>' : ''}
+      ${asset.archivedAt ? '' : `<button class="inventory-qr-button" type="button" data-action="inventory-qr" data-id="${escapeHtml(asset.id)}" aria-label="Ver QR de ${escapeHtml(asset.name)}">QR</button>`}
     </article>`).join('')}</div>`;
 }
 
@@ -297,6 +305,7 @@ export function renderInventoryPage(
   search = '',
   statusFilter: InventoryStatus | '' = '',
   categoryFilter = '',
+  archiveFilter: InventoryArchiveFilter = 'active',
 ) {
   const visibleAssets = assets.filter((asset) => {
     const matchesSearch = !search || [
@@ -305,7 +314,12 @@ export function renderInventoryPage(
       asset.assignedToName ?? '',
       locations.find((location) => location.id === asset.locationId)?.name ?? asset.locationName,
     ].some((value) => value.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
+    const archived = Boolean(asset.archivedAt);
+    const matchesArchive = !canManage
+      ? !archived
+      : archiveFilter === 'all' || (archiveFilter === 'archived' ? archived : !archived);
     return matchesSearch
+      && matchesArchive
       && (!statusFilter || asset.status === statusFilter)
       && (!categoryFilter || asset.categoryId === categoryFilter)
       && (canManage || asset.assignedToUid === currentUserId);
@@ -350,6 +364,7 @@ export function renderInventoryPage(
           ${Object.entries(INVENTORY_STATUS_LABELS).map(([key, label]) => `<option value="${key}" ${statusFilter === key ? 'selected' : ''}>${label}</option>`).join('')}
         </select>
         ${canManage ? `<select id="inventory-category-filter" aria-label="Filtrar por categoría"><option value="">Todas las categorías</option>${categories.map((category) => `<option value="${escapeHtml(category.id)}" ${categoryFilter === category.id ? 'selected' : ''}>${escapeHtml(category.name)}</option>`).join('')}</select>` : ''}
+        ${canManage ? `<select id="inventory-archive-filter" aria-label="Filtrar equipos retirados">${Object.entries(INVENTORY_ARCHIVE_FILTER_LABELS).map(([key, label]) => `<option value="${key}" ${archiveFilter === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : ''}
         <span class="result-count">${visibleAssets.length} equipos</span>
       </div>
       ${loading
@@ -439,7 +454,10 @@ export function renderInventoryDetailDialog(
       <div class="dialog-heading"><div><p class="eyebrow">${escapeHtml(asset.assetTag)} · ${escapeHtml(asset.categoryName)}</p><h2>${escapeHtml(asset.name)}</h2></div><button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button></div>
       <div class="inventory-detail-layout">
         <div class="inventory-detail-main">
-          <div class="inventory-detail-actions"><button class="button secondary" type="button" data-action="inventory-qr" data-id="${escapeHtml(asset.id)}">Mostrar QR</button>${canManage ? `<button class="button secondary" type="button" data-action="inventory-edit" data-id="${escapeHtml(asset.id)}">Editar equipo</button>` : ''}</div>
+          ${asset.archivedAt ? `<div class="inventory-archived-notice"><strong>Equipo retirado del inventario</strong><small>${escapeHtml(asset.archivedByName || 'Usuario no disponible')} · ${formatInventoryTimestamp(asset.archivedAt)}</small><p>${escapeHtml(asset.archiveReason || 'No se registró un motivo.')}</p></div>` : ''}
+          <div class="inventory-detail-actions">${asset.archivedAt
+            ? canManage ? `<button class="button primary" type="button" data-action="inventory-restore" data-id="${escapeHtml(asset.id)}">Reintegrar al inventario</button>` : ''
+            : `<button class="button secondary" type="button" data-action="inventory-qr" data-id="${escapeHtml(asset.id)}">Mostrar QR</button>${canManage ? `<button class="button secondary" type="button" data-action="inventory-edit" data-id="${escapeHtml(asset.id)}">Editar equipo</button><button class="button danger" type="button" data-action="inventory-archive" data-id="${escapeHtml(asset.id)}">Retirar equipo</button>` : ''}`}</div>
           <div class="inventory-detail-grid">
             <div><small>Estado</small><span class="inventory-status inventory-status-${asset.status}">${INVENTORY_STATUS_LABELS[asset.status]}</span></div>
             <div><small>Responsable</small><strong>${escapeHtml(asset.assignedToName || 'Sin asignar')}</strong></div>
@@ -473,7 +491,7 @@ export function renderInventoryDetailDialog(
           </section>
         </div>
         <aside class="inventory-detail-sidebar">
-          ${canManage ? `<form id="inventory-log-form" class="inventory-log-form" data-id="${escapeHtml(asset.id)}">
+          ${canManage && !asset.archivedAt ? `<form id="inventory-log-form" class="inventory-log-form" data-id="${escapeHtml(asset.id)}">
             <h3>Registrar mantenimiento o revisión</h3>
             <div class="form-grid">
               <label>Tipo<select name="type"><option value="maintenance">Mantenimiento</option><option value="inspection">Revisión</option></select></label>
@@ -526,6 +544,25 @@ function renderInventoryAttachmentButtons(
         <span aria-hidden="true">↓</span><span>Descargar</span>
       </button>
     </li>`).join('')}</ul>`;
+}
+
+export function renderInventoryArchiveDialog(asset: InventoryAsset) {
+  return `
+    <form id="inventory-archive-form" class="dialog-content" data-id="${escapeHtml(asset.id)}">
+      <div class="dialog-heading"><div><p class="eyebrow">RETIRAR EQUIPO</p><h2>${escapeHtml(asset.name)}</h2></div><button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button></div>
+      <p>El equipo dejará de aparecer entre los activos, pero su ficha y bitácora se conservarán.</p>
+      <label>Motivo<textarea name="reason" rows="4" maxlength="500" required placeholder="Explica por qué se retira este equipo."></textarea></label>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-action="close-modal">Cancelar</button><button class="button danger" type="submit">Retirar equipo</button></div>
+    </form>`;
+}
+
+export function renderInventoryRestoreDialog(asset: InventoryAsset) {
+  return `
+    <form id="inventory-restore-form" class="dialog-content" data-id="${escapeHtml(asset.id)}">
+      <div class="dialog-heading"><div><p class="eyebrow">REINTEGRAR EQUIPO</p><h2>${escapeHtml(asset.name)}</h2></div><button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button></div>
+      <p>El equipo volverá a los activos disponibles. La bitácora conservará tanto su retiro como esta reintegración.</p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-action="close-modal">Cancelar</button><button class="button primary" type="submit">Reintegrar equipo</button></div>
+    </form>`;
 }
 
 export function renderInventoryCategoryHistoryDialog(category: InventoryCategory, history: InventoryHistoryEntry[]) {

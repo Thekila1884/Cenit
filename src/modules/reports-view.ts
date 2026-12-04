@@ -181,6 +181,7 @@ export function renderSystemReports(tickets: Ticket[], users: UserProfile[], tea
     progreso: 0,
     revision: 0,
     resuelto: 0,
+    anulado: 0,
   };
   tickets.forEach((ticket) => statusCounts[ticket.status]++);
 
@@ -229,6 +230,7 @@ export function renderSystemReports(tickets: Ticket[], users: UserProfile[], tea
     ['progreso', '#f0a22f', statusCounts.progreso],
     ['revision', '#8058c8', statusCounts.revision],
     ['resuelto', '#18b56a', statusCounts.resuelto],
+    ['anulado', '#d84c4c', statusCounts.anulado],
   ] as [TicketStatus, string, number][];
   let gradientPosition = 0;
   const gradient = statusSegments.map(([, color, count]) => {
