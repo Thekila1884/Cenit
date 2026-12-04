@@ -7,6 +7,7 @@ import {
   type TicketCategoryOption,
   type TicketComment,
   type TicketTeam,
+  type InventoryAsset,
   type UserProfile,
 } from '../types';
 import { formatAttachmentSize, TICKET_ATTACHMENT_ACCEPT } from './ticket-attachments';
@@ -17,8 +18,34 @@ interface TicketDetailOptions {
   users: UserProfile[];
   teams: TicketTeam[];
   currentUserId: string;
+  currentUserEmail: string;
+  assets: InventoryAsset[];
+  linkedAssetId: string;
+  linkedAssetLoadError: string;
   isLate: (ticket: Ticket) => boolean;
   formatDate: (timestamp: Ticket['createdAt']) => string;
+}
+
+export function renderTicketAssetSearchResults(assets: InventoryAsset[], search: string) {
+  const normalizedSearch = search.trim().toLocaleLowerCase('es');
+  if (!normalizedSearch) {
+    return '<p class="ticket-asset-search-hint">Busca por etiqueta, nombre, categoría o número de serie.</p>';
+  }
+  const matches = assets.filter((asset) => [
+    asset.assetTag,
+    asset.name,
+    asset.categoryName,
+    asset.serialNumber,
+    asset.manufacturer,
+    asset.model,
+  ].some((value) => value.toLocaleLowerCase('es').includes(normalizedSearch)));
+  if (!matches.length) return '<p class="ticket-asset-search-hint">No se encontraron equipos con esos datos.</p>';
+  return `<div class="ticket-asset-results-list">${matches.slice(0, 8).map((asset) => `
+    <button class="ticket-asset-result" type="button" data-action="select-ticket-asset" data-id="${escapeHtml(asset.id)}">
+      <span class="ticket-asset-result-tag">${escapeHtml(asset.assetTag)}</span>
+      <strong>${escapeHtml(asset.name)}</strong>
+      <small>${escapeHtml([asset.categoryName, asset.serialNumber ? `Serie ${asset.serialNumber}` : ''].filter(Boolean).join(' · '))}</small>
+    </button>`).join('')}</div>`;
 }
 
 export function renderTicketRows(
@@ -89,6 +116,9 @@ export function renderTicketDetailDialog(
   attachmentsAvailable: boolean,
 ) {
   const assignee = options.users.find((user) => user.uid === ticket.assignedTo);
+  const requester = options.users.find((user) => user.uid === ticket.createdBy);
+  const requesterEmail = requester?.email
+    || (ticket.createdBy === options.currentUserId ? options.currentUserEmail : '');
   const assigneeNames = ticketAssigneeIds(ticket, options.teams)
     .map((id) => options.users.find((user) => user.uid === id)?.name)
     .filter((name): name is string => Boolean(name));
@@ -96,40 +126,82 @@ export function renderTicketDetailDialog(
   const assignedTeamNames = options.teams
     .filter((team) => assignedTeamIds.includes(team.id))
     .map((team) => team.name);
-  const assignmentSummary = [...assignedTeamNames, ...assigneeNames];
+  const assignmentSummary = [...new Set([...assignedTeamNames, ...assigneeNames])];
   const selectedAssigneeIds = ticketDirectAssigneeIds(ticket);
+  const supportUsers = options.users.filter((user) => user.active && user.role !== 'user');
+  const selectedAsset = options.assets.find((asset) => asset.id === options.linkedAssetId);
+  const dueDate = ticket.dueDate ? new Date(`${ticket.dueDate}T00:00:00`) : null;
+  const dueDateLabel = dueDate && !Number.isNaN(dueDate.getTime())
+    ? dueDate.toLocaleDateString('es', { dateStyle: 'long' })
+    : ticket.dueDate || 'Sin fecha límite';
   return `
     <div class="ticket-detail-layout">
       <section class="ticket-detail-main">
-        <div class="dialog-heading">
-          <div><p class="eyebrow">TK-${ticket.id.slice(0, 6).toUpperCase()} · ${escapeHtml([ticket.category, ticket.categoryType, ticket.issue].filter(Boolean).join(' · '))}</p><small class="muted">Asunto</small><h2>${escapeHtml(ticket.title)}</h2></div>
+        <div class="ticket-detail-heading">
+          <div class="ticket-detail-title">
+            <p class="eyebrow">TK-${escapeHtml(ticket.id.slice(0, 6).toUpperCase())} · ${escapeHtml([ticket.category, ticket.categoryType, ticket.issue].filter(Boolean).join(' · '))}</p>
+            <span class="ticket-detail-kicker">Solicitud de soporte</span>
+            <h2>${escapeHtml(ticket.title)}</h2>
+            <p class="ticket-requester-line">Solicitado por <strong>${escapeHtml(ticket.createdByName)}</strong>${requesterEmail ? ` · <a href="mailto:${escapeHtml(requesterEmail)}">${escapeHtml(requesterEmail)}</a>` : ''}</p>
+          </div>
           <button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button>
         </div>
-        <p class="detail-description">${escapeHtml(ticket.description || 'Sin descripción')}</p>
-        <div class="detail-grid">
-          <div><small>Solicitante</small><strong>${escapeHtml(ticket.createdByName)}</strong></div>
-          <div><small>Estado</small>${options.isStaff ? `<select data-ticket-field="status" data-id="${escapeHtml(ticket.id)}">${Object.entries(STATUS_LABELS).map(([key, label]) => `<option value="${key}" ${ticket.status === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : `<span class="badge status-${ticket.status}">${STATUS_LABELS[ticket.status]}</span>`}</div>
-          <div><small>Prioridad</small>${options.isStaff ? `<select data-ticket-field="priority" data-id="${escapeHtml(ticket.id)}">${Object.entries(PRIORITY_LABELS).map(([key, label]) => `<option value="${key}" ${ticket.priority === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : `<span class="badge priority-${ticket.priority}">${PRIORITY_LABELS[ticket.priority]}</span>`}</div>
-          <div class="ticket-assignment-field"><small>Responsables</small>${options.isStaff ? `
-            <details class="ticket-assignment-control">
-              <summary>${assignmentSummary.length ? escapeHtml(assignmentSummary.join(', ')) : 'Sin asignar'}</summary>
-              <div class="ticket-assignment-editor">
-                <label>Equipos<select multiple data-ticket-team-ids size="${Math.min(Math.max(options.teams.length, 2), 5)}">
-                  ${options.teams.map((team) => `<option value="${escapeHtml(team.id)}" ${assignedTeamIds.includes(team.id) ? 'selected' : ''}>${escapeHtml(team.name)}</option>`).join('')}
-                </select></label>
-                <label>Personas<select multiple data-ticket-assignee-ids size="${Math.min(Math.max(options.users.filter((user) => user.active && user.role !== 'user').length, 2), 5)}">
-                  ${options.users.filter((user) => user.active && user.role !== 'user').map((user) => `<option value="${escapeHtml(user.uid)}" ${selectedAssigneeIds.includes(user.uid) ? 'selected' : ''}>${escapeHtml(user.name)}</option>`).join('')}
-                </select></label>
-                <small>Mantén Ctrl/Cmd al seleccionar varias opciones.</small>
-                <button class="button secondary compact-button" type="button" data-action="save-ticket-assignment" data-id="${escapeHtml(ticket.id)}">Guardar asignación</button>
-              </div>
-            </details>` : `<strong>${escapeHtml(assignmentSummary.join(', ') || assignee?.name || 'Sin asignar')}</strong>`}</div>
-          <div><small>Fecha límite</small><strong class="${options.isLate(ticket) ? 'late' : ''}">${escapeHtml(ticket.dueDate || '—')}</strong></div>
-          <div><small>Creado</small><strong>${options.formatDate(ticket.createdAt)}</strong></div>
-        </div>
+        <section class="ticket-description-card">
+          <div class="ticket-section-heading"><h3>Descripción</h3></div>
+          <p class="detail-description">${escapeHtml(ticket.description || 'Sin descripción')}</p>
+        </section>
+        <section class="ticket-overview-section">
+          <div class="ticket-section-heading"><div><h3>Datos de la solicitud</h3><p>Estado, prioridad y seguimiento</p></div></div>
+          <div class="detail-grid">
+            <div><small>Estado</small>${options.isStaff ? `<select data-ticket-field="status" data-id="${escapeHtml(ticket.id)}">${Object.entries(STATUS_LABELS).map(([key, label]) => `<option value="${key}" ${ticket.status === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : `<span class="badge status-${ticket.status}">${STATUS_LABELS[ticket.status]}</span>`}</div>
+            <div><small>Prioridad</small>${options.isStaff ? `<select data-ticket-field="priority" data-id="${escapeHtml(ticket.id)}">${Object.entries(PRIORITY_LABELS).map(([key, label]) => `<option value="${key}" ${ticket.priority === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : `<span class="badge priority-${ticket.priority}">${PRIORITY_LABELS[ticket.priority]}</span>`}</div>
+            <div><small>Categoría</small><strong>${escapeHtml(ticket.category || '—')}</strong></div>
+            <div><small>Tipo</small><strong>${escapeHtml(ticket.categoryType || '—')}</strong></div>
+            <div><small>Falla</small><strong>${escapeHtml(ticket.issue || '—')}</strong></div>
+            <div><small>Fecha límite</small><strong class="${options.isLate(ticket) ? 'late' : ''}">${escapeHtml(dueDateLabel)}${options.isLate(ticket) ? ' · Vencido' : ''}</strong></div>
+            <div><small>Creado</small><strong>${ticket.createdAt ? options.formatDate(ticket.createdAt) : '—'}</strong></div>
+            <div><small>Última actualización</small><strong>${ticket.updatedAt ? options.formatDate(ticket.updatedAt) : '—'}</strong></div>
+            ${!options.isStaff ? `<div class="ticket-readonly-assignment"><small>Responsables</small><strong>${escapeHtml(assignmentSummary.join(', ') || assignee?.name || 'Sin asignar')}</strong></div>` : ''}
+            ${!options.isStaff ? `<div class="ticket-readonly-asset"><small>Equipo vinculado</small><strong>${escapeHtml(selectedAsset ? `${selectedAsset.assetTag} · ${selectedAsset.name}` : ticket.linkedAssetId ? `ID ${ticket.linkedAssetId}` : 'Sin equipo vinculado')}</strong></div>` : ''}
+          </div>
+        </section>
+        ${options.isStaff ? `
+          <section class="ticket-equipment-link" data-ticket-id="${escapeHtml(ticket.id)}" aria-label="Vincular equipo al ticket">
+            <div class="ticket-section-heading"><div><h3>Equipo vinculado</h3><p>El equipo seleccionado aparecerá en su expediente.</p></div></div>
+            ${options.linkedAssetLoadError ? `<p class="notice error" role="alert">No se pudo cargar el inventario. ${escapeHtml(options.linkedAssetLoadError)}</p>` : ''}
+            <div class="ticket-equipment-link-controls">
+              <label>Buscar equipo<input type="search" data-ticket-asset-search placeholder="Etiqueta, nombre, categoría o serie" autocomplete="off" ${options.linkedAssetLoadError ? 'disabled' : ''}></label>
+              <button class="button secondary" type="button" data-action="scan-ticket-asset" data-id="${escapeHtml(ticket.id)}" ${options.linkedAssetLoadError ? 'disabled' : ''}>Escanear QR</button>
+            </div>
+            <div class="ticket-asset-search-results" data-ticket-asset-results aria-live="polite">${renderTicketAssetSearchResults(options.assets, '')}</div>
+            <input type="hidden" data-ticket-linked-asset-id value="${escapeHtml(options.linkedAssetId)}">
+            <div data-ticket-selected-asset>${renderTicketAssetSelection(selectedAsset, options.linkedAssetId, true)}</div>
+            <div class="ticket-equipment-link-actions"><small>Busca el equipo o escanea su QR; confirma para guardar el vínculo.</small><button class="button primary" type="button" data-action="save-ticket-asset-link" data-id="${escapeHtml(ticket.id)}" ${options.linkedAssetLoadError ? 'disabled' : ''}>Guardar vínculo</button></div>
+          </section>` : ''}
+        ${options.isStaff ? `
+          <section class="ticket-assignment-section" aria-label="Asignar responsables">
+            <div class="ticket-section-heading"><div><h3>Asignación</h3><p>Marca uno o varios equipos y colaboradores.</p></div><span class="assignment-summary">${assignmentSummary.length ? `${assignmentSummary.length} responsable${assignmentSummary.length === 1 ? '' : 's'}` : 'Sin asignar'}</span></div>
+            <div class="ticket-assignment-groups">
+              <fieldset class="ticket-assignment-group">
+                <legend>Equipos</legend>
+                <div class="ticket-assignment-options">
+                  ${options.teams.length ? options.teams.map((team) => `
+                    <label class="ticket-assignment-option"><input type="checkbox" data-ticket-team-ids value="${escapeHtml(team.id)}" ${assignedTeamIds.includes(team.id) ? 'checked' : ''}><span><strong>${escapeHtml(team.name)}</strong><small>${team.memberIds.length} ${team.memberIds.length === 1 ? 'miembro' : 'miembros'}</small></span></label>`).join('') : '<p class="ticket-assignment-empty">No hay equipos configurados.</p>'}
+                </div>
+              </fieldset>
+              <fieldset class="ticket-assignment-group">
+                <legend>Personas</legend>
+                <div class="ticket-assignment-options">
+                  ${supportUsers.length ? supportUsers.map((user) => `
+                    <label class="ticket-assignment-option"><input type="checkbox" data-ticket-assignee-ids value="${escapeHtml(user.uid)}" ${selectedAssigneeIds.includes(user.uid) ? 'checked' : ''}><span><strong>${escapeHtml(user.name)}</strong><small>${escapeHtml(user.department || (user.role === 'admin' ? 'Administrador' : 'Agente'))}</small></span></label>`).join('') : '<p class="ticket-assignment-empty">No hay colaboradores activos para asignar.</p>'}
+                </div>
+              </fieldset>
+            </div>
+            <div class="ticket-assignment-actions"><small>La selección se guarda al confirmar. Los miembros de un equipo también recibirán el ticket.</small><button class="button secondary" type="button" data-action="save-ticket-assignment" data-id="${escapeHtml(ticket.id)}">Guardar asignación</button></div>
+          </section>` : ''}
       </section>
       <aside class="ticket-chat-panel" aria-label="Conversación del ticket">
-        <header class="ticket-chat-header"><div><h3>Conversación</h3><span>${comments.length} ${comments.length === 1 ? 'mensaje' : 'mensajes'}</span></div></header>
+        <header class="ticket-chat-header"><div><h3>Conversación</h3><span>${comments.length} ${comments.length === 1 ? 'mensaje' : 'mensajes'} · seguimiento de la solicitud</span></div></header>
         <div class="ticket-chat-messages" role="log" aria-live="polite">
           ${comments.length ? comments.map((comment) => `
             <article class="ticket-chat-message ${comment.authorId === options.currentUserId ? 'message-own' : 'message-other'}">
@@ -155,4 +227,18 @@ export function renderTicketDetailDialog(
         </form>
       </aside>
     </div>`;
+}
+
+export function renderTicketAssetSelection(asset: InventoryAsset | undefined, assetId: string, editable: boolean) {
+  if (!assetId) return '<p class="ticket-linked-asset-empty">No hay un equipo vinculado a este ticket.</p>';
+  const description = asset
+    ? [asset.categoryName, asset.serialNumber ? `Serie ${asset.serialNumber}` : ''].filter(Boolean).join(' · ')
+    : `Identificador: ${assetId}`;
+  return `<div class="ticket-linked-asset-card">
+    <div><span class="ticket-asset-result-tag">${escapeHtml(asset?.assetTag ?? 'Equipo vinculado')}</span><strong>${escapeHtml(asset?.name ?? 'Equipo no disponible')}</strong><small>${escapeHtml(description)}</small></div>
+    <div class="ticket-linked-asset-actions">
+      ${asset ? `<button class="button secondary compact-button" type="button" data-action="inventory-detail" data-id="${escapeHtml(asset.id)}">Abrir expediente</button>` : ''}
+      ${editable ? '<button class="button secondary compact-button" type="button" data-action="clear-ticket-asset-link">Quitar vínculo</button>' : ''}
+    </div>
+  </div>`;
 }

@@ -6,6 +6,7 @@ import {
   INVENTORY_REPORT_ACCEPT,
   MAX_INVENTORY_ATTACHMENTS,
 } from './inventory-attachments';
+import { PRIORITY_LABELS, STATUS_LABELS } from '../types';
 import type {
   InventoryAsset,
   InventoryAttachment,
@@ -15,6 +16,7 @@ import type {
   InventoryStatus,
   InventorySpecificationField,
   InventorySpecificationType,
+  Ticket,
   UserProfile,
 } from '../types';
 
@@ -427,6 +429,7 @@ export function renderInventoryDetailDialog(
   history: InventoryHistoryEntry[],
   canManage: boolean,
   attachmentsAvailable: boolean,
+  linkedTickets: Ticket[] = [],
 ) {
   const customSpecifications = Object.entries(asset.specifications ?? {})
     .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && Boolean(entry[1].trim()));
@@ -457,6 +460,15 @@ export function renderInventoryDetailDialog(
             <h3>Reportes del equipo</h3>
             ${renderInventoryAttachmentButtons(asset.attachments ?? [], asset.id, 'reports', asset.id)
               || '<p class="muted">Aún no hay reportes adjuntos.</p>'}
+          </section>
+          <section class="inventory-linked-tickets">
+            <div class="inventory-linked-tickets-heading"><h3>Tickets vinculados</h3><span>${linkedTickets.length}</span></div>
+            ${linkedTickets.length ? `<div class="inventory-linked-tickets-list">${linkedTickets.map((ticket) => `
+              <button class="inventory-linked-ticket" type="button" data-action="detail" data-id="${escapeHtml(ticket.id)}">
+                <span class="inventory-linked-ticket-meta"><strong>TK-${escapeHtml(ticket.id.slice(0, 6).toUpperCase())}</strong><span class="badge status-${ticket.status}">${STATUS_LABELS[ticket.status]}</span><span class="badge priority-${ticket.priority}">${PRIORITY_LABELS[ticket.priority]}</span></span>
+                <strong class="inventory-linked-ticket-title">${escapeHtml(ticket.title)}</strong>
+                <small>${escapeHtml(ticket.createdByName)} · ${ticket.createdAt?.toDate().toLocaleDateString('es') ?? 'Fecha no disponible'}</small>
+              </button>`).join('')}</div>` : '<p class="muted">Los tickets asociados a este equipo aparecerán aquí.</p>'}
           </section>
         </div>
         <aside class="inventory-detail-sidebar">

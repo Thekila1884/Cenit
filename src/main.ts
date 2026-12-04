@@ -60,7 +60,13 @@ import {
   notificationSettingsFromForm,
   parseCompanyNotificationSettings,
 } from './modules/notification-settings';
-import { renderNewTicketDialog, renderTicketDetailDialog, renderTicketRows } from './modules/ticket-view';
+import {
+  renderNewTicketDialog,
+  renderTicketAssetSearchResults,
+  renderTicketAssetSelection,
+  renderTicketDetailDialog,
+  renderTicketRows,
+} from './modules/ticket-view';
 import {
   INVENTORY_STATUS_LABELS,
   renderInventoryAssetForm,
@@ -195,6 +201,7 @@ let settingsClassificationExpanded = false;
 let settingsFlowExpanded = false;
 let settingsDepartmentsExpanded = false;
 let inventoryAssets: InventoryAsset[] = [];
+const ticketAssetDrafts = new Map<string, string>();
 let inventoryCategories: InventoryCategory[] = [];
 let inventoryLocations: InventoryLocation[] = [];
 let inventoryLoadError = '';
@@ -1184,7 +1191,20 @@ async function renderTicketDetail(id: string) {
   dialog.onclose = () => dialog.classList.remove('ticket-detail-modal');
   dialog.innerHTML = '<div class="ticket-detail-loading">Cargando conversación…</div>';
   if (!dialog.open) dialog.showModal();
-  const commentsSnapshot = await getDocs(query(collection(db, 'tickets', id, 'comments'), orderBy('createdAt', 'asc')));
+  const commentsRequest = getDocs(query(collection(db, 'tickets', id, 'comments'), orderBy('createdAt', 'asc')));
+  const assetsRequest = isStaff() && profile
+    ? getDocs(collection(db, 'companies', profile.companyId, 'inventoryAssets'))
+      .then((snapshot) => {
+        inventoryAssets = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as InventoryAsset);
+        inventoryAssets.sort((a, b) => a.assetTag.localeCompare(b.assetTag, 'es'));
+        return '';
+      })
+      .catch((error: unknown) => {
+        inventoryAssets = [];
+        return errorText(error);
+      })
+    : Promise.resolve('');
+  const [commentsSnapshot, linkedAssetLoadError] = await Promise.all([commentsRequest, assetsRequest]);
   const comments = commentsSnapshot.docs.map((item) => {
     const data = item.data();
     return {
@@ -1198,6 +1218,10 @@ async function renderTicketDetail(id: string) {
     users,
     teams: ticketTeams,
     currentUserId: currentUser?.uid ?? '',
+    currentUserEmail: currentUser?.email ?? '',
+    assets: isStaff() ? inventoryAssets : [],
+    linkedAssetId: ticketAssetDrafts.get(id) ?? ticket.linkedAssetId ?? '',
+    linkedAssetLoadError,
     isLate,
     formatDate: (timestamp) => timestamp?.toDate().toLocaleString('es', {
       dateStyle: 'medium',
@@ -1250,10 +1274,26 @@ async function openInventoryAsset(id: string) {
       : [],
   };
   try {
-    const historySnapshot = await getDocs(query(
+    const historyRequest = getDocs(query(
       collection(db, 'companies', profile.companyId, 'inventoryAssets', id, 'history'),
       orderBy('createdAt', 'desc'),
     ));
+    const linkedTicketQuery = isStaff()
+      ? query(
+        collection(db, 'tickets'),
+        where('companyId', '==', profile.companyId),
+        where('linkedAssetId', '==', id),
+      )
+      : currentUser
+        ? query(
+          collection(db, 'tickets'),
+          where('companyId', '==', profile.companyId),
+          where('linkedAssetId', '==', id),
+          where('createdBy', '==', currentUser.uid),
+        )
+        : null;
+    const linkedTicketsRequest = linkedTicketQuery ? getDocs(linkedTicketQuery) : Promise.resolve(null);
+    const [historySnapshot, linkedTicketsSnapshot] = await Promise.all([historyRequest, linkedTicketsRequest]);
     const history = historySnapshot.docs.map((item) => {
       const data = item.data();
       return {
@@ -1262,8 +1302,20 @@ async function openInventoryAsset(id: string) {
         attachments: Array.isArray(data.attachments) ? data.attachments.filter(isInventoryAttachment) : [],
       } as InventoryHistoryEntry;
     });
+    const linkedTickets = linkedTicketsSnapshot?.docs.map((item) => ({
+      id: item.id,
+      ...item.data(),
+    }) as Ticket) ?? [];
+    linkedTickets.sort((a, b) => (b.createdAt?.toMillis() ?? 0) - (a.createdAt?.toMillis() ?? 0));
+    tickets = [...new Map([...tickets, ...linkedTickets].map((ticket) => [ticket.id, ticket])).values()];
     showInventoryModal(
-      renderInventoryDetailDialog(asset, history, isStaff(), Boolean(supabaseStorage && supabaseStorageBucket)),
+      renderInventoryDetailDialog(
+        asset,
+        history,
+        isStaff(),
+        Boolean(supabaseStorage && supabaseStorageBucket),
+        linkedTickets,
+      ),
       'detail',
     );
   } catch (error) {
@@ -1312,39 +1364,45 @@ function stopInventoryScanner() {
   inventoryScannerStop = null;
 }
 
-function handleInventoryScanResult(value: string) {
+function inventoryAssetFromQr(value: string) {
   const assetTag = value.trim().toUpperCase();
   if (/^IT-[A-F0-9]{8}$/.test(assetTag)) {
     const asset = inventoryAssets.find((item) => item.assetTag === assetTag);
-    if (!asset) return showToast('No tienes acceso a ese equipo o ya no existe.');
-    stopInventoryScanner();
-    void openInventoryAsset(asset.id);
-    return;
+    if (!asset) throw new Error('No tienes acceso a ese equipo o ya no existe.');
+    return asset;
   }
 
+  const url = new URL(value);
+  if (url.origin !== window.location.origin || routeFromHash(url.hash) !== 'inventory') {
+    throw new Error('El QR no pertenece al inventario de esta empresa.');
+  }
+  const companyId = inventoryCompanyIdFromHash(url.hash);
+  if (companyId && companyId !== profile?.companyId) {
+    throw new Error('Este QR pertenece a otra empresa.');
+  }
+  const assetId = inventoryAssetIdFromHash(url.hash);
+  if (!assetId) throw new Error('El QR no contiene un equipo válido.');
+  const asset = inventoryAssets.find((item) => item.id === assetId);
+  if (!asset) throw new Error('No tienes acceso a ese equipo o ya no existe.');
+  return asset;
+}
+
+function handleInventoryScanResult(value: string) {
   try {
-    const url = new URL(value);
-    if (url.origin !== window.location.origin || routeFromHash(url.hash) !== 'inventory') {
-      throw new Error('El QR no pertenece al inventario de esta empresa.');
-    }
-    const companyId = inventoryCompanyIdFromHash(url.hash);
-    if (companyId && companyId !== profile?.companyId) {
-      throw new Error('Este QR pertenece a otra empresa.');
-    }
-    const assetId = inventoryAssetIdFromHash(url.hash);
-    if (!assetId) throw new Error('El QR no contiene un equipo válido.');
-    const asset = inventoryAssets.find((item) => item.id === assetId);
-    if (!asset) throw new Error('No tienes acceso a ese equipo o ya no existe.');
+    const asset = inventoryAssetFromQr(value);
     stopInventoryScanner();
-    const destination = `${routeHref('inventory')}?asset=${encodeURIComponent(assetId)}&company=${encodeURIComponent(profile?.companyId ?? '')}`;
-    if (window.location.hash === destination) void openInventoryAsset(assetId);
+    const destination = `${routeHref('inventory')}?asset=${encodeURIComponent(asset.id)}&company=${encodeURIComponent(profile?.companyId ?? '')}`;
+    if (window.location.hash === destination) void openInventoryAsset(asset.id);
     else window.location.hash = destination;
   } catch (error) {
     showToast(errorText(error));
   }
 }
 
-async function openInventoryScanner() {
+async function openInventoryScanner(
+  onAssetSelected?: (asset: InventoryAsset) => void,
+  onCancel?: () => void,
+) {
   stopInventoryScanner();
   const generation = inventoryScannerGeneration;
   showInventoryModal(renderInventoryScannerDialog());
@@ -1352,7 +1410,10 @@ async function openInventoryScanner() {
   const video = dialog?.querySelector<HTMLVideoElement>('#inventory-scanner-video');
   const status = dialog?.querySelector<HTMLElement>('.inventory-scanner-status');
   if (!dialog || !video || !status) return;
-  dialog.onclose = stopInventoryScanner;
+  dialog.onclose = () => {
+    stopInventoryScanner();
+    onCancel?.();
+  };
   if (!navigator.mediaDevices?.getUserMedia) {
     status.textContent = 'Este navegador no permite acceso a la cámara. Usa una cámara compatible y HTTPS.';
     return;
@@ -1364,7 +1425,19 @@ async function openInventoryScanner() {
     const controls = await reader.decodeFromVideoDevice(undefined, video, (result, _error, scannerControls) => {
       if (!result) return;
       scannerControls.stop();
-      handleInventoryScanResult(result.getText());
+      if (!onAssetSelected) {
+        handleInventoryScanResult(result.getText());
+        return;
+      }
+      try {
+        const asset = inventoryAssetFromQr(result.getText());
+        stopInventoryScanner();
+        onAssetSelected(asset);
+      } catch (error) {
+        stopInventoryScanner();
+        status.textContent = `No se pudo vincular el equipo. ${errorText(error)} Cierra y vuelve a intentar.`;
+        showToast(errorText(error));
+      }
     });
     if (generation !== inventoryScannerGeneration || !dialog.open) {
       controls.stop();
@@ -2463,6 +2536,90 @@ async function handleInventoryLogSave(form: HTMLFormElement) {
   }
 }
 
+function selectTicketAsset(button: HTMLButtonElement) {
+  if (!isStaff()) return showToast('Solo un administrador o agente puede vincular un equipo.');
+  const section = button.closest<HTMLElement>('.ticket-equipment-link');
+  const ticketId = section?.dataset.ticketId;
+  const asset = inventoryAssets.find((item) => item.id === button.dataset.id);
+  const linkedAssetField = section?.querySelector<HTMLInputElement>('[data-ticket-linked-asset-id]');
+  const selectedAsset = section?.querySelector<HTMLElement>('[data-ticket-selected-asset]');
+  const search = section?.querySelector<HTMLInputElement>('[data-ticket-asset-search]');
+  const results = section?.querySelector<HTMLElement>('[data-ticket-asset-results]');
+  if (!ticketId || !asset || !linkedAssetField || !selectedAsset || !search || !results) {
+    return showToast('No se pudo seleccionar el equipo.');
+  }
+  ticketAssetDrafts.set(ticketId, asset.id);
+  linkedAssetField.value = asset.id;
+  selectedAsset.innerHTML = renderTicketAssetSelection(asset, asset.id, true);
+  search.value = '';
+  results.innerHTML = renderTicketAssetSearchResults(inventoryAssets, '');
+}
+
+function clearTicketAssetSelection(button: HTMLButtonElement) {
+  if (!isStaff()) return showToast('Solo un administrador o agente puede quitar el vínculo.');
+  const section = button.closest<HTMLElement>('.ticket-equipment-link');
+  const ticketId = section?.dataset.ticketId;
+  const linkedAssetField = section?.querySelector<HTMLInputElement>('[data-ticket-linked-asset-id]');
+  const selectedAsset = section?.querySelector<HTMLElement>('[data-ticket-selected-asset]');
+  if (!ticketId || !linkedAssetField || !selectedAsset) return;
+  ticketAssetDrafts.set(ticketId, '');
+  linkedAssetField.value = '';
+  selectedAsset.innerHTML = renderTicketAssetSelection(undefined, '', true);
+}
+
+async function saveTicketAssetLink(button: HTMLButtonElement) {
+  const id = button.dataset.id;
+  const ticket = tickets.find((item) => item.id === id);
+  const section = button.closest<HTMLElement>('.ticket-equipment-link');
+  const linkedAssetField = section?.querySelector<HTMLInputElement>('[data-ticket-linked-asset-id]');
+  if (!isStaff() || !currentUser || !id || !ticket || !linkedAssetField) {
+    return showToast('No tienes permiso para vincular un equipo.');
+  }
+  const linkedAssetId = linkedAssetField.value.trim();
+  if (linkedAssetId && !inventoryAssets.some((asset) => asset.id === linkedAssetId)) {
+    return showToast('El equipo seleccionado no está disponible en el inventario de tu empresa.');
+  }
+  if ((ticket.linkedAssetId ?? '') === linkedAssetId) {
+    ticketAssetDrafts.delete(id);
+    return showToast('El vínculo del equipo no tiene cambios.');
+  }
+
+  button.disabled = true;
+  try {
+    await updateDoc(doc(db, 'tickets', id), {
+      linkedAssetId: linkedAssetId || null,
+      updatedAt: serverTimestamp(),
+    });
+    ticketAssetDrafts.delete(id);
+    await loadTickets();
+    renderApp();
+    await renderTicketDetail(id);
+    showToast(linkedAssetId ? 'Equipo vinculado al ticket y agregado a su expediente.' : 'Vínculo del equipo eliminado.');
+  } catch (error) {
+    showToast(errorText(error));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function scanTicketAsset(button: HTMLButtonElement) {
+  if (!isStaff()) return showToast('Solo un administrador o agente puede vincular un equipo.');
+  const id = button.dataset.id;
+  const section = button.closest<HTMLElement>('.ticket-equipment-link');
+  const linkedAssetField = section?.querySelector<HTMLInputElement>('[data-ticket-linked-asset-id]');
+  if (!id || !linkedAssetField) return showToast('No se pudo identificar el ticket.');
+  ticketAssetDrafts.set(id, linkedAssetField.value);
+  await openInventoryScanner(
+    (asset) => {
+      ticketAssetDrafts.set(id, asset.id);
+      void renderTicketDetail(id);
+    },
+    () => {
+      void renderTicketDetail(id);
+    },
+  );
+}
+
 async function handleDeleteUser(button: HTMLButtonElement) {
   if (!isAdmin() || !currentUser) return showToast('Solo un administrador puede eliminar usuarios.');
   const uid = button.dataset.id;
@@ -2833,13 +2990,16 @@ async function updateTicketField(select: HTMLSelectElement) {
 async function updateTicketAssignment(button: HTMLButtonElement) {
   const id = button.dataset.id;
   const ticket = tickets.find((item) => item.id === id);
-  const editor = button.closest('.ticket-assignment-editor');
+  const editor = button.closest('.ticket-assignment-section');
   if (!id || !ticket || !editor || !isStaff() || !currentUser) return;
-  const assigneeSelect = editor.querySelector<HTMLSelectElement>('[data-ticket-assignee-ids]');
-  const teamSelect = editor.querySelector<HTMLSelectElement>('[data-ticket-team-ids]');
-  if (!assigneeSelect || !teamSelect) return;
-  const assignedToIds = [...new Set(Array.from(assigneeSelect.selectedOptions, (option) => option.value))];
-  const assignedTeamIds = [...new Set(Array.from(teamSelect.selectedOptions, (option) => option.value))];
+  const assignedToIds = [...new Set(Array.from(
+    editor.querySelectorAll<HTMLInputElement>('[data-ticket-assignee-ids]:checked'),
+    (input) => input.value,
+  ))];
+  const assignedTeamIds = [...new Set(Array.from(
+    editor.querySelectorAll<HTMLInputElement>('[data-ticket-team-ids]:checked'),
+    (input) => input.value,
+  ))];
   const currentAssignedToIds = ticket.assignedToIds ?? (ticket.assignedTo ? [ticket.assignedTo] : []);
   const sameIds = (first: string[], second: string[]) => JSON.stringify([...first].sort())
     === JSON.stringify([...second].sort());
@@ -3074,6 +3234,12 @@ root.addEventListener('submit', (event) => {
 
 root.addEventListener('input', (event) => {
   const target = event.target;
+  if (target instanceof HTMLInputElement && target.matches('[data-ticket-asset-search]')) {
+    const results = target.closest('.ticket-equipment-link')
+      ?.querySelector<HTMLElement>('[data-ticket-asset-results]');
+    if (results) results.innerHTML = renderTicketAssetSearchResults(inventoryAssets, target.value);
+    return;
+  }
   if (target instanceof HTMLInputElement && target.id === 'users-search') {
     userFilters.search = target.value;
     const cursor = target.selectionStart ?? target.value.length;
@@ -3394,6 +3560,14 @@ root.addEventListener('click', async (event) => {
     await accessErrorReportAttachment(button, true);
   } else if (action === 'save-ticket-assignment') {
     await updateTicketAssignment(button);
+  } else if (action === 'select-ticket-asset') {
+    selectTicketAsset(button);
+  } else if (action === 'clear-ticket-asset-link') {
+    clearTicketAssetSelection(button);
+  } else if (action === 'save-ticket-asset-link') {
+    await saveTicketAssetLink(button);
+  } else if (action === 'scan-ticket-asset') {
+    await scanTicketAsset(button);
   } else if (action === 'inventory-new') {
     if (!isStaff()) return showToast('No tienes permiso para registrar equipos.');
     showInventoryModal(
@@ -3611,6 +3785,7 @@ onIdTokenChanged(auth, async (user) => {
     profile = null;
     platformAdminAccess = false;
     tickets = [];
+    ticketAssetDrafts.clear();
     users = [];
     reports = [];
     reportsLoadError = '';
@@ -3668,6 +3843,7 @@ onIdTokenChanged(auth, async (user) => {
       stopInventoryListeners();
       stopNotificationListener();
       tickets = [];
+      ticketAssetDrafts.clear();
       users = [];
       reports = [];
       companies = [];
@@ -3694,6 +3870,7 @@ onIdTokenChanged(auth, async (user) => {
       stopInventoryListeners();
       stopNotificationListener();
       tickets = [];
+      ticketAssetDrafts.clear();
       users = [];
       reports = [];
       companies = [];

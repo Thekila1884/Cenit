@@ -75,6 +75,7 @@ export interface Ticket {
   assignedTo: string | null;
   assignedToIds?: string[];
   assignedTeamIds?: string[];
+  linkedAssetId?: string | null;
   createdAt: Timestamp | null;
   dueDate: string;
   updatedAt: Timestamp | null;

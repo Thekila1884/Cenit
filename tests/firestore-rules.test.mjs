@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { after, before, beforeEach, test } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, orderBy, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 const projectId = 'demo-cenit-rules';
 let testEnvironment;
@@ -434,6 +434,75 @@ test('requires valid notification event markers for ticket status and assignment
     lastNotificationEventId: eventId,
     lastNotificationEventType: 'statusChange',
     lastNotificationActorUid: 'other-user',
+  }));
+});
+
+test('allows staff to link tickets only to equipment in their company', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'companies/1234/inventoryAssets/asset-123'), { name: 'Laptop', assetTag: 'IT-12345678' }),
+      setDoc(doc(db, 'companies/5678/inventoryAssets/asset-5678'), { name: 'Other company laptop' }),
+      setDoc(doc(db, 'tickets/ticket-123'), {
+        companyId: '1234',
+        status: 'abierto',
+        priority: 'media',
+      }),
+      setDoc(doc(db, 'users/requester-1234'), {
+        uid: 'requester-1234',
+        name: 'Requester Example',
+        active: true,
+        role: 'user',
+        companyId: '1234',
+      }),
+    ]);
+  });
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const requester = testEnvironment.authenticatedContext('requester-1234', {
+    active: true,
+    role: 'user',
+    companyId: '1234',
+  }).firestore();
+
+  await assertSucceeds(getDocs(query(
+    collection(agent, 'tickets'),
+    where('companyId', '==', '1234'),
+    where('linkedAssetId', '==', 'asset-123'),
+  )));
+  await assertSucceeds(getDocs(query(
+    collection(requester, 'tickets'),
+    where('companyId', '==', '1234'),
+    where('linkedAssetId', '==', 'asset-123'),
+    where('createdBy', '==', 'requester-1234'),
+  )));
+  await assertFails(getDocs(query(
+    collection(requester, 'tickets'),
+    where('companyId', '==', '1234'),
+    where('linkedAssetId', '==', 'asset-123'),
+  )));
+  await assertSucceeds(updateDoc(doc(agent, 'tickets/ticket-123'), {
+    linkedAssetId: 'asset-123',
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(agent, 'tickets/ticket-123'), {
+    linkedAssetId: 'asset-5678',
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(agent, 'tickets/ticket-123'), {
+    linkedAssetId: 'missing-asset',
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(requester, 'tickets/ticket-123'), {
+    linkedAssetId: null,
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(doc(agent, 'tickets/ticket-123'), {
+    linkedAssetId: null,
+    updatedAt: serverTimestamp(),
   }));
 });
 

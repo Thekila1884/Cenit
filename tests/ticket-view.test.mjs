@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { createServer } from 'vite';
+
+const vite = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
+const [
+  { renderTicketAssetSearchResults, renderTicketDetailDialog },
+  { renderInventoryDetailDialog },
+] = await Promise.all([
+  vite.ssrLoadModule('/src/modules/ticket-view.ts'),
+  vite.ssrLoadModule('/src/modules/inventory-view.ts'),
+]);
+
+after(async () => {
+  await vite.close();
+});
+
+const ticket = {
+  id: 'ticket123456',
+  companyId: 'company',
+  title: 'Test request',
+  description: 'Details',
+  category: 'Support',
+  categoryType: 'Hardware',
+  issue: 'Monitor',
+  priority: 'media',
+  status: 'abierto',
+  createdBy: 'requester',
+  createdByName: 'Requester',
+  assignedTo: 'agent',
+  assignedToIds: ['agent'],
+  assignedTeamIds: ['team'],
+  linkedAssetId: 'asset-1',
+  createdAt: null,
+  dueDate: '',
+  updatedAt: null,
+  closedAt: null,
+};
+
+const options = {
+  isStaff: true,
+  users: [
+    { uid: 'requester', name: 'Requester', email: 'requester@example.com', role: 'user', active: true },
+    { uid: 'agent', name: 'Agent', email: 'agent@example.com', role: 'agent', active: true, department: 'Support' },
+  ],
+  teams: [{ id: 'team', name: 'Support Team', memberIds: ['agent'] }],
+  assets: [{
+    id: 'asset-1',
+    assetTag: 'IT-A1B2C3D4',
+    name: 'Laptop',
+    categoryName: 'Portátil',
+    serialNumber: 'SN-123',
+    manufacturer: 'Example',
+    model: 'Model 1',
+  }],
+  linkedAssetId: 'asset-1',
+  linkedAssetLoadError: '',
+  currentUserId: 'agent',
+  currentUserEmail: 'agent@example.com',
+  isLate: () => false,
+  formatDate: () => '—',
+};
+
+test('staff can edit ticket status and gets checkbox assignment controls', () => {
+  const markup = renderTicketDetailDialog(ticket, [], options, true);
+
+  assert.match(markup, /data-ticket-field="status"/);
+  assert.match(markup, /type="checkbox" data-ticket-team-ids[^>]*checked/);
+  assert.match(markup, /type="checkbox" data-ticket-assignee-ids[^>]*checked/);
+  assert.match(markup, /data-action="save-ticket-assignment"/);
+  assert.match(markup, /data-ticket-asset-search/);
+  assert.match(markup, /data-action="save-ticket-asset-link"/);
+  assert.match(markup, /IT-A1B2C3D4/);
+});
+
+test('requesters see ticket status and assignments as read-only', () => {
+  const markup = renderTicketDetailDialog(
+    ticket,
+    [],
+    { ...options, isStaff: false, currentUserId: 'requester' },
+    true,
+  );
+
+  assert.match(markup, /class="badge status-abierto"/);
+  assert.match(markup, /mailto:requester@example\.com/);
+  assert.doesNotMatch(markup, /data-ticket-field="(?:status|priority)"/);
+  assert.doesNotMatch(markup, /data-ticket-(?:team|assignee)-ids/);
+  assert.doesNotMatch(markup, /data-ticket-asset-search/);
+  assert.match(markup, /Laptop/);
+});
+
+test('equipment expediente lists linked tickets with an action to open each one', () => {
+  const asset = {
+    id: 'asset-1',
+    assetTag: 'IT-A1B2C3D4',
+    name: 'Laptop',
+    categoryId: 'category-1',
+    categoryName: 'Portátil',
+    manufacturer: 'Example',
+    model: 'Model 1',
+    serialNumber: 'SN-123',
+    status: 'available',
+    assignedToUid: null,
+    assignedToName: null,
+    locationId: '',
+    locationName: '',
+    purchaseDate: '',
+    lastMaintenanceDate: '',
+    lastInspectionDate: '',
+    notes: '',
+    specifications: {},
+    createdByUid: 'agent',
+    createdByName: 'Agent',
+    createdAt: null,
+    updatedAt: null,
+  };
+  const markup = renderInventoryDetailDialog(asset, [], false, false, [ticket]);
+
+  assert.match(markup, /Tickets vinculados/);
+  assert.match(markup, /data-action="detail" data-id="ticket123456"/);
+  assert.match(markup, /Test request/);
+});
+
+test('equipment search matches serial numbers and returns selectable results', () => {
+  const assets = [{
+    id: 'asset-1',
+    assetTag: 'IT-A1B2C3D4',
+    name: 'Laptop',
+    categoryName: 'Portátil',
+    serialNumber: 'SN-123',
+    manufacturer: 'Example',
+    model: 'Model 1',
+  }];
+  const markup = renderTicketAssetSearchResults(assets, 'sn-123');
+
+  assert.match(markup, /select-ticket-asset/);
+  assert.match(markup, /IT-A1B2C3D4/);
+});

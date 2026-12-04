@@ -444,6 +444,22 @@ service cloud.firestore {
         : !notificationFieldsChanged;
     }
 
+    function validTicketEquipmentLink() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['linkedAssetId']);
+      let linkedAssetId = request.resource.data.keys().hasAny(['linkedAssetId'])
+        && request.resource.data.linkedAssetId is string
+        ? request.resource.data.linkedAssetId
+        : '';
+      let linkRemoved = request.resource.data.keys().hasAny(['linkedAssetId'])
+        && request.resource.data.linkedAssetId == null;
+      return !changed
+        || linkRemoved
+        || (linkedAssetId.matches('^[A-Za-z0-9_-]{1,128}$')
+          && exists(/databases/$(database)/documents/companies/$(resource.data.companyId)
+            /inventoryAssets/$(linkedAssetId)));
+    }
+
     function validLegacyAssignee(assignedTo) {
       return assignedTo == null
         || (exists(/databases/$(database)/documents/users/$(assignedTo))
@@ -681,6 +697,7 @@ service cloud.firestore {
         && request.resource.data.companyId == resource.data.companyId
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status', 'priority', 'assignedTo', 'assignedToIds', 'assignedTeamIds',
+          'linkedAssetId',
           'updatedAt', 'closedAt', 'lastNotificationEventId',
           'lastNotificationEventType', 'lastNotificationActorUid'
         ])
@@ -694,7 +711,8 @@ service cloud.firestore {
         && request.resource.data.status in ['abierto', 'progreso', 'revision', 'resuelto']
         && request.resource.data.priority in ['baja', 'media', 'alta', 'critica']
         && validTicketNotificationUpdate()
-        && validAssignee();
+        && validAssignee()
+        && validTicketEquipmentLink();
       allow delete: if administrator() && resource.data.companyId == request.auth.token.companyId;
 
       match /comments/{commentId} {
