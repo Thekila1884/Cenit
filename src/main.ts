@@ -1539,7 +1539,7 @@ function renderApp() {
               <select id="status-filter" aria-label="Filtrar por estado"><option value="">Todos los estados</option>${Object.entries(STATUS_LABELS).map(([key, label]) => `<option value="${key}" ${statusFilter === key ? 'selected' : ''}>${label}</option>`).join('')}</select>
               <span class="result-count">${visibleTickets().length} solicitudes</span>
             </div>
-            ${renderTicketRows(visibleTickets(), isLate, users, ticketTeams)}`}
+            ${renderTicketRows(visibleTickets(), isLate, users, ticketTeams, activeView === 'tickets' && isAdmin())}`}
         </section>
       </main>
     </div>
@@ -1677,6 +1677,7 @@ async function renderTicketDetail(id: string) {
   });
   dialog.innerHTML = renderTicketDetailDialog(ticket, comments, {
     isStaff: isStaff(),
+    isAdmin: isAdmin(),
     users,
     teams: ticketTeams,
     currentUserId: currentUser?.uid ?? '',
@@ -3908,7 +3909,9 @@ async function updateTicketAssignment(button: HTMLButtonElement) {
   const id = button.dataset.id;
   const ticket = tickets.find((item) => item.id === id);
   const editor = button.closest('.ticket-assignment-section');
-  if (!id || !ticket || ticket.status === 'anulado' || !editor || !isStaff() || !currentUser) return;
+  if (!id || !ticket || ticket.status === 'anulado' || !editor || !isAdmin() || !currentUser) {
+    return showToast('Solo un administrador puede cambiar los responsables.');
+  }
   const assignedToIds = [...new Set(Array.from(
     editor.querySelectorAll<HTMLInputElement>('[data-ticket-assignee-ids]:checked'),
     (input) => input.value,
@@ -3953,6 +3956,54 @@ async function updateTicketAssignment(button: HTMLButtonElement) {
     await renderTicketDetail(id);
   } finally {
     button.disabled = false;
+  }
+}
+
+async function updateTicketResponsible(select: HTMLSelectElement) {
+  const id = select.dataset.id;
+  const ticket = tickets.find((item) => item.id === id);
+  if (!id || !ticket || ticket.status === 'anulado' || !isAdmin() || !currentUser) {
+    showToast('Solo un administrador puede cambiar el responsable.');
+    renderApp();
+    return;
+  }
+  const assignedToIds = select.value ? [select.value] : [];
+  if (assignedToIds.length && !users.some((user) => user.uid === assignedToIds[0] && user.active
+    && (user.role === 'admin' || user.role === 'agent'))) {
+    showToast('Selecciona un responsable activo del equipo de soporte.');
+    renderApp();
+    return;
+  }
+  const currentAssignedToIds = ticket.assignedToIds ?? (ticket.assignedTo ? [ticket.assignedTo] : []);
+  if (currentAssignedToIds.length === assignedToIds.length
+    && currentAssignedToIds.every((uid) => assignedToIds.includes(uid))) return;
+
+  select.disabled = true;
+  try {
+    const eventId = crypto.randomUUID();
+    await updateDoc(doc(db, 'tickets', id), {
+      assignedTo: assignedToIds[0] ?? null,
+      assignedToIds,
+      updatedAt: serverTimestamp(),
+      lastNotificationEventId: eventId,
+      lastNotificationEventType: 'assignment',
+      lastNotificationActorUid: currentUser.uid,
+    });
+    let notificationFailed = false;
+    try {
+      await sendPlatformNotification('assignment', id, { eventId });
+    } catch (error) {
+      notificationFailed = true;
+      console.error('Ticket assignment was updated but its notification failed.', error);
+    }
+    await loadTickets();
+    renderApp();
+    showToast(notificationFailed
+      ? 'Responsable actualizado, pero no se pudo enviar el aviso.'
+      : 'Responsable del ticket actualizado.');
+  } catch (error) {
+    showToast(errorText(error));
+    renderApp();
   }
 }
 
@@ -4239,7 +4290,7 @@ root.addEventListener('input', (event) => {
   if (target instanceof HTMLInputElement && target.id === 'search') {
     search = target.value;
     const list = root!.querySelector('.ticket-list, .empty-state');
-    if (list) list.outerHTML = renderTicketRows(visibleTickets(), isLate, users, ticketTeams);
+    if (list) list.outerHTML = renderTicketRows(visibleTickets(), isLate, users, ticketTeams, activeView === 'tickets' && isAdmin());
     const count = root!.querySelector('.result-count');
     if (count) count.textContent = `${visibleTickets().length} solicitudes`;
   }
@@ -4275,6 +4326,10 @@ root.addEventListener('input', (event) => {
 
 root.addEventListener('change', (event) => {
   const target = event.target;
+  if (target instanceof HTMLSelectElement && target.matches('[data-ticket-responsible]')) {
+    void updateTicketResponsible(target);
+    return;
+  }
   if (target instanceof HTMLInputElement && target.id === 'company-notification-test-files') {
     const files = Array.from(target.files ?? []);
     const preview = target.form?.querySelector<HTMLElement>('[data-company-test-files]');
@@ -4424,7 +4479,7 @@ root.addEventListener('change', (event) => {
   if (target.id === 'status-filter') {
     statusFilter = target.value as TicketStatus | '';
     const list = root!.querySelector('.ticket-list, .empty-state');
-    if (list) list.outerHTML = renderTicketRows(visibleTickets(), isLate, users, ticketTeams);
+    if (list) list.outerHTML = renderTicketRows(visibleTickets(), isLate, users, ticketTeams, activeView === 'tickets' && isAdmin());
     const count = root!.querySelector('.result-count');
     if (count) count.textContent = `${visibleTickets().length} solicitudes`;
   }

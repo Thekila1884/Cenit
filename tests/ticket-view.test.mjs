@@ -41,6 +41,7 @@ const ticket = {
 
 const options = {
   isStaff: true,
+  isAdmin: true,
   users: [
     { uid: 'requester', name: 'Requester', email: 'requester@example.com', role: 'user', active: true },
     { uid: 'agent', name: 'Agent', email: 'agent@example.com', role: 'agent', active: true, department: 'Support' },
@@ -79,7 +80,7 @@ test('requesters see ticket status and assignments as read-only', () => {
   const markup = renderTicketDetailDialog(
     ticket,
     [],
-    { ...options, isStaff: false, currentUserId: 'requester' },
+    { ...options, isStaff: false, isAdmin: false, currentUserId: 'requester' },
     true,
   );
 
@@ -89,6 +90,13 @@ test('requesters see ticket status and assignments as read-only', () => {
   assert.doesNotMatch(markup, /data-ticket-(?:team|assignee)-ids/);
   assert.doesNotMatch(markup, /data-ticket-asset-search/);
   assert.match(markup, /Laptop/);
+});
+
+test('agents can edit ticket status but cannot change assignment', () => {
+  const markup = renderTicketDetailDialog(ticket, [], { ...options, isAdmin: false }, true);
+
+  assert.match(markup, /data-ticket-field="status"/);
+  assert.doesNotMatch(markup, /data-ticket-(?:team|assignee)-ids/);
 });
 
 test('cancelled tickets are terminal and display the cancellation audit', () => {
@@ -242,4 +250,20 @@ test('ticket codes use company initials and a six-digit tenant-local sequence', 
   assert.equal(ticketDisplayNumber(ticket), 'TK-TICKET');
   assert.match(renderTicketRows([ticketWithNumber], () => false), /VSA-000001/);
   assert.match(renderTicketDetailDialog(ticketWithNumber, [], options, true), /VSA-000001/);
+});
+
+test('only admin-enabled global ticket rows render the responsible selector', () => {
+  const users = [
+    { uid: 'agent', name: 'Agent', role: 'agent', active: true },
+    { uid: 'inactive-agent', name: 'Inactive', role: 'agent', active: false },
+    { uid: 'requester', name: 'Requester', role: 'user', active: true },
+  ];
+  const adminMarkup = renderTicketRows([ticket], () => false, users, [], true);
+  const staffMarkup = renderTicketRows([ticket], () => false, users);
+
+  assert.match(adminMarkup, /data-ticket-responsible/);
+  assert.match(adminMarkup, /value="agent" selected/);
+  assert.doesNotMatch(adminMarkup, /option value="inactive-agent"|option value="requester"/);
+  assert.doesNotMatch(staffMarkup, /data-ticket-responsible/);
+  assert.match(adminMarkup, /Responsables: Agent/);
 });

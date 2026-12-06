@@ -1009,6 +1009,9 @@ service cloud.firestore {
           'lastNotificationEventType', 'lastNotificationActorUid', 'cancelledAt',
           'cancelledByUid', 'cancelledByName', 'cancellationReason'
         ])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny([
+          'assignedTo', 'assignedToIds', 'assignedTeamIds'
+        ]) || request.auth.token.role == 'admin')
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['closedAt'])
           || request.resource.data.diff(resource.data).affectedKeys().hasAny(['status']))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['status'])

@@ -5,6 +5,7 @@ import { isSameOrigin } from '../request-guards.js';
 import { getSupabaseStorage } from '../supabase-storage.js';
 import { requireTenantUser } from '../tenant-auth.js';
 import { prepareNotificationAttachments } from '../notification-email.js';
+import { ticketDisplayNumber } from '../ticket-number.js';
 
 const ticketIdPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const eventIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -41,7 +42,7 @@ function ticketDetails(ticket, ticketId, companyName, companyId) {
     .join(' · ');
   return [
     { label: 'Empresa', value: `${companyName} (${companyId})` },
-    { label: 'Solicitud', value: ticketId },
+    { label: 'Solicitud', value: ticketDisplayNumber(ticket, ticketId) },
     { label: 'Solicitante', value: typeof ticket.createdByName === 'string' ? ticket.createdByName : 'No disponible' },
     ...(category ? [{ label: 'Categoría', value: category }] : []),
     ...(priorityLabels[ticket.priority] ? [{ label: 'Prioridad', value: priorityLabels[ticket.priority] }] : []),

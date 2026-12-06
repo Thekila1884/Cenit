@@ -567,7 +567,7 @@ test('allows scoped error report image, document, and video attachments', async 
   await assertFails(updateDoc(doc(agent, 'errorReports/report-1234'), { attachments }));
 });
 
-test('requires valid notification event markers for ticket status and assignment changes', async () => {
+test('requires valid notification markers and admin authorization for ticket assignment changes', async () => {
   await testEnvironment.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
     await Promise.all([
@@ -592,6 +592,13 @@ test('requires valid notification event markers for ticket status and assignment
     role: 'agent',
     companyId: '1234',
   }).firestore();
+  const admin = testEnvironment.authenticatedContext('admin-1234', {
+    active: true,
+    role: 'admin',
+    companyId: '1234',
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now(),
+  }).firestore();
   const eventId = 'c0a80123-4567-489a-8abc-0123456789ab';
 
   await assertSucceeds(updateDoc(doc(agent, 'tickets/status'), {
@@ -602,7 +609,7 @@ test('requires valid notification event markers for ticket status and assignment
     lastNotificationEventType: 'statusChange',
     lastNotificationActorUid: 'agent-1234',
   }));
-  await assertSucceeds(updateDoc(doc(agent, 'tickets/assignment'), {
+  await assertFails(updateDoc(doc(agent, 'tickets/assignment'), {
     assignedTo: 'agent-1234',
     assignedToIds: ['agent-1234'],
     assignedTeamIds: [],
@@ -610,6 +617,15 @@ test('requires valid notification event markers for ticket status and assignment
     lastNotificationEventId: eventId,
     lastNotificationEventType: 'assignment',
     lastNotificationActorUid: 'agent-1234',
+  }));
+  await assertSucceeds(updateDoc(doc(admin, 'tickets/assignment'), {
+    assignedTo: 'agent-1234',
+    assignedToIds: ['agent-1234'],
+    assignedTeamIds: [],
+    updatedAt: serverTimestamp(),
+    lastNotificationEventId: eventId,
+    lastNotificationEventType: 'assignment',
+    lastNotificationActorUid: 'admin-1234',
   }));
   await assertFails(updateDoc(doc(agent, 'tickets/missing-marker'), {
     status: 'progreso',

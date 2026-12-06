@@ -12,10 +12,11 @@ import {
 } from '../types';
 import { formatAttachmentSize, TICKET_ATTACHMENT_ACCEPT } from './ticket-attachments';
 import { ticketDisplayNumber } from './ticket-number';
-import { ticketAssigneeIds, ticketAssignedTeamIds, ticketDirectAssigneeIds } from './ticket-flow';
+import { isSupportUser, ticketAssigneeIds, ticketAssignedTeamIds, ticketDirectAssigneeIds } from './ticket-flow';
 
 interface TicketDetailOptions {
   isStaff: boolean;
+  isAdmin: boolean;
   users: UserProfile[];
   teams: TicketTeam[];
   currentUserId: string;
@@ -54,8 +55,10 @@ export function renderTicketRows(
   isLate: (ticket: Ticket) => boolean,
   users: UserProfile[] = [],
   teams: TicketTeam[] = [],
+  canAssign = false,
 ) {
   if (!items.length) return '<div class="empty-state"><span class="empty-icon">✓</span><h2>No hay tickets</h2><p>Cuando haya solicitudes, aparecerán aquí.</p></div>';
+  const supportUsers = users.filter(isSupportUser);
   return `<div class="ticket-list">${items.map((ticket) => {
     const assignedTo = ticketAssigneeIds(ticket, teams)
       .map((id) => users.find((user) => user.uid === id)?.name)
@@ -70,14 +73,21 @@ export function renderTicketRows(
         ? [`Responsables: ${[...assignedTeams, ...assignedTo].join(', ')}`]
         : []),
     ].filter(Boolean);
+    const selectedAssigneeId = ticketDirectAssigneeIds(ticket)[0] ?? '';
     return `
-    <button class="ticket-row" type="button" data-action="detail" data-id="${escapeHtml(ticket.id)}">
-      <span class="ticket-id">${escapeHtml(ticketDisplayNumber(ticket))}</span>
-      <span class="ticket-main"><strong>${escapeHtml(ticket.title)}</strong><small>${escapeHtml(metadata.join(' · '))}</small></span>
+    <div class="ticket-row${canAssign ? ' ticket-row-assignable' : ''}">
+      <button class="ticket-row-open" type="button" data-action="detail" data-id="${escapeHtml(ticket.id)}">
+        <span class="ticket-id">${escapeHtml(ticketDisplayNumber(ticket))}</span>
+        <span class="ticket-main"><strong>${escapeHtml(ticket.title)}</strong><small>${escapeHtml(metadata.join(' · '))}</small></span>
+      </button>
       <span class="badge status-${ticket.status}">${STATUS_LABELS[ticket.status]}</span>
       <span class="badge priority-${ticket.priority}">${PRIORITY_LABELS[ticket.priority]}</span>
+      ${canAssign ? `<label class="ticket-row-assignee"><span>Responsable</span><select data-ticket-responsible data-id="${escapeHtml(ticket.id)}" aria-label="Cambiar responsable de ${escapeHtml(ticket.title)}" ${ticket.status === 'anulado' ? 'disabled' : ''}>
+        <option value="" ${selectedAssigneeId ? '' : 'selected'}>Sin asignar</option>
+        ${supportUsers.map((user) => `<option value="${escapeHtml(user.uid)}" ${selectedAssigneeId === user.uid ? 'selected' : ''}>${escapeHtml(user.name)}</option>`).join('')}
+      </select></label>` : ''}
       <span class="due ${isLate(ticket) ? 'late' : ''}">${escapeHtml(ticket.dueDate)}${isLate(ticket) ? ' · vencido' : ''}</span>
-    </button>`;
+    </div>`;
   }).join('')}</div>`;
 }
 
@@ -188,7 +198,7 @@ export function renderTicketDetailDialog(
             <div data-ticket-selected-asset>${renderTicketAssetSelection(selectedAsset, options.linkedAssetId, true)}</div>
             <div class="ticket-equipment-link-actions"><small>Busca el equipo o escanea su QR; confirma para guardar el vínculo.</small><button class="button primary" type="button" data-action="save-ticket-asset-link" data-id="${escapeHtml(ticket.id)}" ${options.linkedAssetLoadError ? 'disabled' : ''}>Guardar vínculo</button></div>
           </section>` : ''}
-        ${canEdit ? `
+        ${options.isAdmin && ticket.status !== 'anulado' ? `
           <section class="ticket-assignment-section" aria-label="Asignar responsables">
             <div class="ticket-section-heading"><div><h3>Asignación</h3><p>Marca uno o varios equipos y colaboradores.</p></div><span class="assignment-summary">${assignmentSummary.length ? `${assignmentSummary.length} responsable${assignmentSummary.length === 1 ? '' : 's'}` : 'Sin asignar'}</span></div>
             <div class="ticket-assignment-groups">

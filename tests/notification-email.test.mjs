@@ -6,6 +6,12 @@ import {
   prepareNotificationAttachments,
 } from '../server/notification-email.js';
 import { sendEmail } from '../server/resend.js';
+import { ticketDisplayNumber } from '../server/ticket-number.js';
+
+test('ticket emails use the public ticket number instead of the Firebase document id', () => {
+  assert.equal(ticketDisplayNumber({ companyCode: 'VSA', ticketNumber: 1 }, 'firebase-id'), 'VSA-000001');
+  assert.equal(ticketDisplayNumber({}, 'ticket123456'), 'TK-TICKET');
+});
 
 test('builds a branded email with an audience-appropriate action link and escaped details', () => {
   assert.equal(
