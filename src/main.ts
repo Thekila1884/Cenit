@@ -193,6 +193,17 @@ if (!root) throw new Error('No se encontró el contenedor principal.');
 installConsoleErrorCapture();
 
 const PLATFORM_COMPANY_ID = '2391046346';
+const appThemeStorageKey = 'cenit-theme';
+type AppTheme = 'dark' | 'light';
+
+function readAppTheme(): AppTheme {
+  try {
+    return window.localStorage.getItem(appThemeStorageKey) === 'light' ? 'light' : 'dark';
+  } catch (error) {
+    console.error('Could not read the saved Cenit theme preference.', error);
+    return 'dark';
+  }
+}
 
 function defaultTicketCategoryOptions(): TicketCategoryOption[] {
   return DEFAULT_TICKET_CATEGORIES.map((category) => ({
@@ -229,6 +240,7 @@ let notificationSubscriptionUid = '';
 let notificationSubscriptionCompanyId = '';
 let activeView: AuthenticatedRoute = 'mine';
 let platformAdminAccess = false;
+let appTheme = readAppTheme();
 let companyName = '';
 let ticketCategories = defaultTicketCategoryOptions();
 let ticketTeams: TicketTeam[] = [];
@@ -1387,6 +1399,7 @@ function renderApp() {
   if (activeView === 'settings' && !isAdmin()) activeView = 'mine';
   if (activeView === 'contracts' && !isStaff()) activeView = 'mine';
   if (renderCompanyPanelApp()) return;
+  root!.dataset.theme = appTheme;
 
   const openCount = tickets.filter((ticket) => ticket.status !== 'resuelto').length;
   const myOpenCount = tickets.filter((ticket) => ticket.status !== 'resuelto'
@@ -1473,7 +1486,7 @@ function renderApp() {
         </div>
       </aside>
       <main class="workspace">
-        <header class="topbar"><span class="breadcrumbs">Cenit <span>/</span> ${pageTitle}</span><div class="topbar-actions">${activeView === 'company-panel' ? '' : '<button class="button secondary" type="button" data-action="report-error">Reportar error</button>'}<span class="online"><i></i> Conectado</span></div></header>
+        <header class="topbar"><span class="breadcrumbs">Cenit <span>/</span> ${pageTitle}</span><div class="topbar-actions"><button class="button secondary theme-toggle" type="button" data-action="toggle-theme" aria-label="Cambiar a modo ${appTheme === 'dark' ? 'claro' : 'oscuro'}" aria-pressed="${appTheme === 'light'}"><span aria-hidden="true">${appTheme === 'dark' ? '☀' : '☾'}</span><span class="theme-toggle-label">Modo ${appTheme === 'dark' ? 'claro' : 'oscuro'}</span></button>${activeView === 'company-panel' ? '' : '<button class="button secondary" type="button" data-action="report-error">Reportar error</button>'}<span class="online"><i></i> Conectado</span></div></header>
         <section class="page-content">
           ${activeView === 'reports' || activeView === 'error-reports' ? `
             <div class="page-heading">
@@ -4524,7 +4537,19 @@ root.addEventListener('click', async (event) => {
   if (!button) return;
   const action = button.dataset.action;
 
-  if (action === 'view-company-panel') {
+  if (action === 'toggle-theme') {
+    appTheme = appTheme === 'dark' ? 'light' : 'dark';
+    root!.dataset.theme = appTheme;
+    try {
+      window.localStorage.setItem(appThemeStorageKey, appTheme);
+    } catch (error) {
+      console.error('Could not save the Cenit theme preference.', error);
+      showToast('El tema cambió, pero no se pudo guardar la preferencia.');
+    }
+    button.innerHTML = `<span aria-hidden="true">${appTheme === 'dark' ? '☀' : '☾'}</span><span class="theme-toggle-label">Modo ${appTheme === 'dark' ? 'claro' : 'oscuro'}</span>`;
+    button.setAttribute('aria-label', `Cambiar a modo ${appTheme === 'dark' ? 'claro' : 'oscuro'}`);
+    button.setAttribute('aria-pressed', String(appTheme === 'light'));
+  } else if (action === 'view-company-panel') {
     if (!isPlatformAdmin()) return showToast('Solo la administración de plataforma puede consultar paneles de empresas.');
     const companyId = button.dataset.id;
     if (!companyId) return showToast('No se pudo identificar la empresa.');
