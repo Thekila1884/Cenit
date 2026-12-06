@@ -1043,13 +1043,14 @@ tbody tr:last-child td { border-bottom: 0; }
 .app-shell .ticket-cancellation-chat-notice { border-color: #344255; color: #b0bdd0; }
 .app-shell .inventory-archived-badge { color: #ffd5d5; background: #503039; }
 .app-shell .status-anulado { color: #ffd5d5; background: #503039; }
-.search, .toolbar select, .detail-grid select,
+.search, .toolbar select, .detail-grid select, .ticket-row-assignee select,
 .form-stack input, .dialog-content input, .dialog-content select, .dialog-content textarea,
 .ticket-chat-composer textarea, .company-create-card input {
   border-color: #53647b;
   color: #edf2f8;
   background: #1a2431;
 }
+.ticket-row-assignee select option { color: #edf2f8; background: #1a2431; }
 .search input { color: #edf2f8; }
 input::placeholder, textarea::placeholder { color: #9eacc0; opacity: 1; }
 .ticket-list, .table-wrap {
