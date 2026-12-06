@@ -51,15 +51,15 @@ export default async function handler(request, response) {
     return response.status(405).json({ error: 'Método no permitido.' });
   }
   if (!isSameOrigin(request)) return response.status(403).json({ error: 'Origen no permitido.' });
-  if (isRateLimited(request, 'users-history')) {
-    return response.status(429).json({ error: 'Espera un minuto antes de descargar otro histórico.' });
-  }
 
   try {
     const { auth, db } = await getFirebaseAdmin();
     const actor = await requireTenantUser(request, auth, db);
     if (actor.role !== 'admin') {
       throw new HttpError(403, 'Solo un administrador puede descargar el histórico de usuarios.');
+    }
+    if (isRateLimited(request, 'users-history', actor.uid)) {
+      return response.status(429).json({ error: 'Espera un minuto antes de descargar otro histórico.' });
     }
 
     const profileSnapshot = await db.collection('users')

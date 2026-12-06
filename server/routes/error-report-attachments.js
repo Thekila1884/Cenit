@@ -9,6 +9,7 @@ import {
   ERROR_REPORT_ATTACHMENT_CONTENT_TYPES,
   MAX_ERROR_REPORT_ATTACHMENTS,
   MAX_ERROR_REPORT_ATTACHMENT_SIZE,
+  errorReportAttachmentAccess,
   errorReportAttachmentPath,
   isSafeErrorReportSegment,
   isValidErrorReportAttachment,
@@ -98,7 +99,8 @@ async function getAuthorizedReport(request, data, services) {
     const account = await services.auth.getUser(user.uid);
     if (account.disabled) throw new HttpError(403, 'La cuenta está desactivada.');
     const isReporter = snapshot.get('reporterUid') === user.uid && companyId === user.companyId;
-    if (!isReporter && user.role !== 'admin') {
+    const access = errorReportAttachmentAccess(user.role, isReporter);
+    if (!access) {
       throw new HttpError(403, 'Solo quien reportó el error o un administrador puede adjuntar archivos.');
     }
     if (!isReporter && companyId !== user.companyId) {
@@ -108,7 +110,7 @@ async function getAuthorizedReport(request, data, services) {
       ref,
       snapshot,
       user,
-      access: isReporter ? 'reporter' : 'admin',
+      access,
       attachmentOwnerId: user.uid,
     };
   }

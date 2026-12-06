@@ -27,6 +27,11 @@ export function isSafeErrorReportSegment(value) {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
+export function errorReportAttachmentAccess(role, isReporter) {
+  if (role === 'admin') return 'admin';
+  return isReporter ? 'reporter' : null;
+}
+
 export function errorReportAttachmentPath(companyId, reportId, uid, fileId) {
   return `error-report-attachments/${companyId}/${reportId}/${uid}/${fileId}`;
 }

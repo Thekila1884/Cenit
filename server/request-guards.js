@@ -12,12 +12,15 @@ export function isSameOrigin(request) {
   }
 }
 
-export function isRateLimited(request, route) {
+export function isRateLimited(request, route, identity) {
   const forwardedFor = request.headers['x-forwarded-for'];
   const clientIp = Array.isArray(forwardedFor)
     ? forwardedFor[0]
     : forwardedFor?.split(',')[0]?.trim();
-  const key = `${route}:${clientIp || 'unknown'}`;
+  const clientKey = typeof identity === 'string' && identity
+    ? `user:${identity}`
+    : `ip:${clientIp || 'unknown'}`;
+  const key = `${route}:${clientKey}`;
   const now = Date.now();
   const lastRequest = rateLimits.get(key);
 
