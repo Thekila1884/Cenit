@@ -68,6 +68,7 @@ test('staff can edit ticket status and gets checkbox assignment controls', () =>
   const markup = renderTicketDetailDialog(ticket, [], options, true);
 
   assert.match(markup, /data-ticket-field="status"/);
+  assert.match(markup, /ticket-requester-line[\s\S]*ticket-cancel-button/);
   assert.match(markup, /type="checkbox" data-ticket-team-ids[^>]*checked/);
   assert.match(markup, /type="checkbox" data-ticket-assignee-ids[^>]*checked/);
   assert.match(markup, /data-action="save-ticket-assignment"/);

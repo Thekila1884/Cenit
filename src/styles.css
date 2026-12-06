@@ -514,6 +514,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .ticket-detail-title h2 { margin: 5px 0 8px; overflow-wrap: anywhere; font-size: clamp(22px, 2.2vw, 30px); line-height: 1.2; }
 .ticket-requester-line { margin: 0; color: var(--muted); font-size: 12px; }
 .ticket-requester-line strong { color: var(--ink); }
+.ticket-cancel-button { margin-top: 12px; }
 .ticket-cancellation-notice { display: grid; gap: 5px; margin-top: 16px; padding: 14px; border: 1px solid #e6a3a0; border-radius: 9px; color: #7d2428; background: #fff1f0; }
 .ticket-cancellation-notice small { color: #8d4a4b; font-size: 11px; }
 .ticket-cancellation-notice p { margin: 0; overflow-wrap: anywhere; font-size: 12px; line-height: 1.5; }

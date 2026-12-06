@@ -155,10 +155,10 @@ export function renderTicketDetailDialog(
             <span class="ticket-detail-kicker">Solicitud de soporte</span>
             <h2>${escapeHtml(ticket.title)}</h2>
             <p class="ticket-requester-line">Solicitado por <strong>${escapeHtml(ticket.createdByName)}</strong>${requesterEmail ? ` · <a href="mailto:${escapeHtml(requesterEmail)}">${escapeHtml(requesterEmail)}</a>` : ''}</p>
+            ${options.isStaff && ticket.status !== 'anulado' && ticket.status !== 'resuelto'
+              ? `<button class="button danger compact-button ticket-cancel-button" type="button" data-action="cancel-ticket" data-id="${escapeHtml(ticket.id)}">Anular tiquete</button>`
+              : ''}
           </div>
-          ${options.isStaff && ticket.status !== 'anulado' && ticket.status !== 'resuelto'
-            ? `<button class="button danger compact-button" type="button" data-action="cancel-ticket" data-id="${escapeHtml(ticket.id)}">Anular tiquete</button>`
-            : ''}
           <button class="icon-button" type="button" data-action="close-modal" aria-label="Cerrar">×</button>
         </div>
         <section class="ticket-description-card">
