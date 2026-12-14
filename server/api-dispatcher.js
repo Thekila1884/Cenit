@@ -4,6 +4,7 @@ import deleteUser from './routes/delete-user.js';
 import errorReportAttachments from './routes/error-report-attachments.js';
 import inventoryAttachments from './routes/inventory-attachments.js';
 import inviteUser from './routes/invite-user.js';
+import paymentIntake from './routes/payment-intake.js';
 import platformCompanies from './routes/platform-companies.js';
 import platformErrorReports from './routes/platform-error-reports.js';
 import reactivateUser from './routes/reactivate-user.js';
@@ -21,6 +22,7 @@ const routeHandlers = new Map([
   ['error-report-attachments', errorReportAttachments],
   ['inventory-attachments', inventoryAttachments],
   ['invite-user', inviteUser],
+  ['payment-intake', paymentIntake],
   ['platform-companies', platformCompanies],
   ['platform-error-reports', platformErrorReports],
   ['reactivate-user', reactivateUser],

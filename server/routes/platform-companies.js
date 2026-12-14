@@ -1,4 +1,4 @@
-import { randomInt, randomBytes } from 'node:crypto';
+import { randomInt, randomBytes, createHash } from 'node:crypto';
 import { getFirebaseAdmin } from '../firebase-admin.js';
 import { HttpError } from '../http-error.js';
 import { isSameOrigin, isValidEmail } from '../request-guards.js';
@@ -222,6 +222,22 @@ export default async function handler(request, response) {
         { html: email.html, attachments },
       );
       return response.status(200).json({ sent: true, recipient, eventType: data.eventType });
+    }
+
+    if (data.action === 'payment-token') {
+      const companyId = typeof data.companyId === 'string' ? data.companyId.trim() : '';
+      if (!isValidCompanyId(companyId)) throw new HttpError(400, 'Selecciona una empresa válida.');
+      const companySnapshot = await services.db.doc(`companies/${companyId}`).get();
+      if (!companySnapshot.exists) throw new HttpError(404, 'No se encontró la empresa.');
+      const token = randomBytes(24).toString('base64url');
+      const tokenHash = createHash('sha256').update(token).digest('hex');
+      await services.db.doc(`paymentIntegrations/${companyId}`).set({
+        companyId,
+        tokenHash,
+        updatedAt: services.FieldValue.serverTimestamp(),
+        updatedByUid: platformAdmin.uid,
+      });
+      return response.status(201).json({ token });
     }
 
     if (data.action === 'list') {

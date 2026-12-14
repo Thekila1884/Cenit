@@ -1077,3 +1077,119 @@ test('allows scoped inventory reports and history files, and rejects invalid att
     updatedAt: serverTimestamp(),
   }));
 });
+
+const paymentDoc = {
+  companyId: '1234',
+  companyName: 'Empresa 1234',
+  amount: 50,
+  currency: 'USD',
+  paidAt: '2026-12-13',
+  method: 'Transferencia',
+  reference: 'REF-1',
+  note: '',
+  receiptName: '',
+  status: 'Pendiente',
+  source: 'Cenit',
+  reportedByUid: 'agent-1234',
+  reportedByName: 'Agent Example',
+};
+
+test('allows a tenant member to report a payment and blocks approval or cross-tenant reads', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'companies/1234'), { name: 'Empresa 1234' }, { merge: true }),
+      setDoc(doc(db, 'paymentReports/report-1'), { ...paymentDoc, createdAt: new Date() }),
+    ]);
+  });
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const otherTenantAgent = testEnvironment.authenticatedContext('agent-5678', {
+    active: true,
+    role: 'agent',
+    companyId: '5678',
+  }).firestore();
+
+  await assertSucceeds(setDoc(doc(agent, 'paymentReports/new-report'), {
+    ...paymentDoc,
+    createdAt: serverTimestamp(),
+  }));
+  await assertSucceeds(getDocs(query(collection(agent, 'paymentReports'), where('companyId', '==', '1234'))));
+  await assertFails(getDoc(doc(otherTenantAgent, 'paymentReports/report-1')));
+  await assertFails(setDoc(doc(agent, 'paymentReports/invalid-report'), {
+    ...paymentDoc,
+    status: 'Aprobado',
+    createdAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(agent, 'paymentReports/report-1'), {
+    status: 'Aprobado',
+    reviewedAt: serverTimestamp(),
+    reviewedByUid: 'agent-1234',
+    reviewedByName: 'Agent Example',
+    reviewNote: '',
+  }));
+});
+
+test('allows the platform admin to list and review payments and manage subscriptions', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'companies/2391046346'), { active: true, name: 'Vendors, S.A.', platformOwner: true }),
+      setDoc(doc(db, 'users/platform-admin'), {
+        uid: 'platform-admin',
+        name: 'Platform Admin',
+        active: true,
+        role: 'admin',
+        companyId: '2391046346',
+      }),
+      setDoc(doc(db, 'paymentReports/report-2'), { ...paymentDoc, createdAt: new Date() }),
+    ]);
+  });
+  const platform = testEnvironment.authenticatedContext('platform-admin', {
+    active: true,
+    role: 'admin',
+    companyId: '2391046346',
+    platformAdmin: true,
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now(),
+  }).firestore();
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+
+  await assertSucceeds(getDocs(collection(platform, 'paymentReports')));
+  await assertSucceeds(updateDoc(doc(platform, 'paymentReports/report-2'), {
+    status: 'Aprobado',
+    reviewedAt: serverTimestamp(),
+    reviewedByUid: 'platform-admin',
+    reviewedByName: 'Platform Admin',
+    reviewNote: 'Verificado',
+  }));
+  await assertSucceeds(setDoc(doc(platform, 'paymentSubscriptions/1234'), {
+    companyId: '1234',
+    planId: 'profesional',
+    dueDate: '2027-01-01',
+    updatedAt: serverTimestamp(),
+    updatedByUid: 'platform-admin',
+    updatedByName: 'Platform Admin',
+  }));
+  await assertFails(updateDoc(doc(agent, 'paymentReports/report-2'), {
+    status: 'Rechazado',
+    reviewedAt: serverTimestamp(),
+    reviewedByUid: 'agent-1234',
+    reviewedByName: 'Agent Example',
+    reviewNote: '',
+  }));
+  await assertFails(setDoc(doc(agent, 'paymentSubscriptions/1234'), {
+    companyId: '1234',
+    planId: 'empresarial',
+    dueDate: '2027-02-01',
+    updatedAt: serverTimestamp(),
+  }));
+});
+

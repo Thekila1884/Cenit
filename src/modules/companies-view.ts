@@ -76,6 +76,7 @@ export function renderCompanies(companies: CompanySummary[], error = '', platfor
                 <td>${company.createdAt ? escapeHtml(new Date(company.createdAt).toLocaleDateString('es')) : '—'}</td>
                 <td class="company-actions">
                   <button class="button secondary" type="button" data-action="view-company-panel" data-id="${escapeHtml(company.companyId)}">Ver panel</button>
+                  <button class="button secondary" type="button" data-action="payment-token" data-id="${escapeHtml(company.companyId)}">Token de pagos</button>
                   ${company.status !== 'deleted'
                     ? company.status === 'active'
                       ? `<button class="button secondary" type="button" data-action="company-pause" data-id="${escapeHtml(company.companyId)}">Pausar</button>`
