@@ -49,7 +49,6 @@ import {
   type CompanyPanelUser,
 } from './modules/company-panel-view';
 import { renderNotifications } from './modules/notifications-view';
-import { mountPaymentsView, renderPaymentsView } from './modules/payments-view';
 import { getConsoleErrorSnapshot, installConsoleErrorCapture } from './modules/console-error-capture';
 import {
   renderEquipmentContractForm,
@@ -1419,8 +1418,6 @@ function renderApp() {
       ? 'Inventario'
     : activeView === 'contracts'
       ? 'Contratos de equipos'
-    : activeView === 'payments'
-      ? 'Portal de pagos'
     : activeView === 'users'
       ? 'Usuarios'
       : activeView === 'tickets'
@@ -1445,8 +1442,6 @@ function renderApp() {
       ? 'Consulta equipos, responsables, ubicaciones y mantenimiento.'
     : activeView === 'contracts'
       ? 'Registra la entrega de equipos, personaliza las condiciones y conserva las firmas en el expediente del activo.'
-    : activeView === 'payments'
-      ? 'Registra tus pagos mensuales, consulta tu plan y envía solicitudes de facturación.'
     : activeView === 'users'
       ? 'Filtra usuarios, administra su acceso y consulta la última conexión.'
       : activeView === 'tickets'
@@ -1483,7 +1478,6 @@ function renderApp() {
           <a class="nav-item ${activeView === 'notifications' ? 'selected' : ''}" href="${routeHref('notifications')}"><span>♢</span>Notificaciones<span class="nav-count" data-notification-count ${userNotifications.some((notification) => !notification.read) ? '' : 'hidden'}>${userNotifications.filter((notification) => !notification.read).length || ''}</span></a>
           <a class="nav-item ${activeView === 'inventory' ? 'selected' : ''}" href="${routeHref('inventory')}"><span>▤</span>Inventario</a>
           ${isStaff() ? `<a class="nav-item ${activeView === 'contracts' ? 'selected' : ''}" href="${routeHref('contracts')}"><span>▧</span>Contratos de equipos</a>` : ''}
-          <a class="nav-item ${activeView === 'payments' ? 'selected' : ''}" href="${routeHref('payments')}"><span>▥</span>Portal de pagos</a>
           `}
         </nav>
         <div class="sidebar-bottom">
@@ -1501,7 +1495,7 @@ function renderApp() {
             <nav class="information-tabs" aria-label="Información de Cenit">
               <a class="information-tab ${activeView === 'reports' ? 'selected' : ''}" href="${routeHref('reports')}">Resumen de operación</a>
               <a class="information-tab ${activeView === 'error-reports' ? 'selected' : ''}" href="${routeHref('error-reports')}">Registros de errores</a>
-            </nav>` : activeView === 'companies' || activeView === 'inventory' || activeView === 'contracts' || activeView === 'payments' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
+            </nav>` : activeView === 'companies' || activeView === 'inventory' || activeView === 'contracts' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
             ${activeView === 'users' ? '<button class="button primary" data-action="invite"><span>＋</span> Invitar usuario</button>' : activeView === 'settings' ? '' : '<button class="button primary" data-action="new-ticket"><span>＋</span> Nueva solicitud</button>'}
           </div>`}
           ${activeView === 'users' ? `<p class="notice">Empresa: <strong>${escapeHtml(companyName)}</strong> · Código ${escapeHtml(profile.companyId)}</p>` : ''}
@@ -1552,7 +1546,6 @@ function renderApp() {
                 dateStyle: 'medium',
                 timeStyle: 'short',
               }) ?? 'Recibido recientemente', isPlatformAdmin(), errorReportsView, Boolean(supabaseStorage && supabaseStorageBucket), errorReportsCompanyFilter)
-            : activeView === 'payments' ? renderPaymentsView(profile, companyName)
             : `
             <div class="toolbar">
               <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Buscar solicitudes..." value="${escapeHtml(search)}"></label>
@@ -1565,7 +1558,6 @@ function renderApp() {
     </div>
     <dialog id="modal" class="modal"></dialog>
     <div id="toast" role="status" aria-live="polite"></div>`;
-  if (activeView === 'payments') mountPaymentsView(profile, companyName);
 }
 
 async function renderCurrentRoute() {
