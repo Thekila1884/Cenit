@@ -1436,23 +1436,3 @@ th { color: #bdc9d9; }
 @media (max-width: 900px) {
   .payments-plans { grid-template-columns: 1fr; max-width: 460px; }
 }
-
-/* ---------- Portal de pagos · Administración de plataforma ---------- */
-.payments-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 16px; }
-.payments-kpi { border: 1px solid var(--line); border-radius: 11px; padding: 14px; background: var(--surface); }
-.payments-kpi span { color: var(--muted); font-size: 11px; }
-.payments-kpi strong { display: block; margin-top: 6px; color: var(--ink); font: 800 24px 'Manrope', sans-serif; letter-spacing: -.5px; }
-.payments-kpi small { color: var(--muted); font-size: 10px; }
-.payments-admin-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.payments-admin-tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; padding: 3px; background: var(--surface); }
-.payments-admin-tabs button { border: 0; border-radius: 7px; padding: 7px 12px; color: var(--muted); background: transparent; font-size: 12px; font-weight: 600; }
-.payments-admin-tabs button.selected { color: var(--ink); background: var(--blue-soft); }
-.admin-input, .admin-select { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; color: var(--ink); background: var(--surface); font-size: 12px; }
-.payments-admin-toolbar .admin-input { flex: 1; min-width: 200px; }
-.admin-table td { vertical-align: top; }
-.admin-actions { display: flex; flex-wrap: wrap; gap: 5px; }
-.button.small { min-height: 30px; padding: 0 10px; border-radius: 6px; font-size: 11px; }
-.payments-empty-cell { padding: 24px !important; color: var(--muted); font-size: 12px; text-align: center; }
-.request-response { margin: 6px 0 0; border-left: 2px solid var(--blue); padding-left: 8px; color: var(--muted); font-size: 11px; }
-#app[data-theme="light"] .admin-input,
-#app[data-theme="light"] .admin-select { border-color: #d0d5dd; color: #344054; background: #fff; }

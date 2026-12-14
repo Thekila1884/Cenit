@@ -50,7 +50,6 @@ import {
 } from './modules/company-panel-view';
 import { renderNotifications } from './modules/notifications-view';
 import { mountPaymentsView, renderPaymentsView } from './modules/payments-view';
-import { mountPlatformPaymentsView, renderPlatformPaymentsView } from './modules/platform-payments-view';
 import { getConsoleErrorSnapshot, installConsoleErrorCapture } from './modules/console-error-capture';
 import {
   renderEquipmentContractForm,
@@ -1397,7 +1396,6 @@ function renderApp() {
   if (activeView === 'reports' && !isAdmin()) activeView = 'mine';
   if (activeView === 'companies' && !isPlatformAdmin()) activeView = 'mine';
   if (activeView === 'company-panel' && !isPlatformAdmin()) activeView = 'mine';
-  if (activeView === 'payments-admin' && !isPlatformAdmin()) activeView = 'mine';
   if (activeView === 'tickets' && !isStaff()) activeView = 'mine';
   if (activeView === 'settings' && !isAdmin()) activeView = 'mine';
   if (activeView === 'contracts' && !isStaff()) activeView = 'mine';
@@ -1423,8 +1421,6 @@ function renderApp() {
       ? 'Contratos de equipos'
     : activeView === 'payments'
       ? 'Portal de pagos'
-    : activeView === 'payments-admin'
-      ? 'Pagos de clientes'
     : activeView === 'users'
       ? 'Usuarios'
       : activeView === 'tickets'
@@ -1451,8 +1447,6 @@ function renderApp() {
       ? 'Registra la entrega de equipos, personaliza las condiciones y conserva las firmas en el expediente del activo.'
     : activeView === 'payments'
       ? 'Registra tus pagos mensuales, consulta tu plan y envía solicitudes de facturación.'
-    : activeView === 'payments-admin'
-      ? 'Verifica los pagos y solicitudes de todos los clientes de la plataforma en tiempo real.'
     : activeView === 'users'
       ? 'Filtra usuarios, administra su acceso y consulta la última conexión.'
       : activeView === 'tickets'
@@ -1478,7 +1472,6 @@ function renderApp() {
           <a class="nav-item ${activeView === 'mine' ? 'selected' : ''}" href="${routeHref('mine')}"><span>▤</span>Mis tickets<span class="nav-count">${myOpenCount}</span></a>
           ${isStaff() ? `<a class="nav-item ${activeView === 'tickets' ? 'selected' : ''}" href="${routeHref('tickets')}"><span>▣</span>Todos los tickets${openCount ? `<span class="nav-count">${openCount}</span>` : ''}</a>` : ''}
           ${isAdmin() ? `<a class="nav-item ${['reports', 'error-reports'].includes(activeView) ? 'selected' : ''}" href="${routeHref('reports')}"><span>▤</span>Información</a>` : ''}
-          ${isPlatformAdmin() ? `<a class="nav-item ${activeView === 'payments-admin' ? 'selected' : ''}" href="${routeHref('payments-admin')}"><span>◫</span>Pagos de clientes</a>` : ''}
           ${isAdmin() ? `<details class="nav-group" ${['settings', 'users', 'companies'].includes(activeView) ? 'open' : ''}>
             <summary class="nav-item ${['settings', 'users', 'companies'].includes(activeView) ? 'selected' : ''}"><span>⚙</span>Configuración<span class="nav-group-chevron" aria-hidden="true">⌄</span></summary>
             <div class="nav-group-links">
@@ -1508,7 +1501,7 @@ function renderApp() {
             <nav class="information-tabs" aria-label="Información de Cenit">
               <a class="information-tab ${activeView === 'reports' ? 'selected' : ''}" href="${routeHref('reports')}">Resumen de operación</a>
               <a class="information-tab ${activeView === 'error-reports' ? 'selected' : ''}" href="${routeHref('error-reports')}">Registros de errores</a>
-            </nav>` : activeView === 'companies' || activeView === 'inventory' || activeView === 'contracts' || activeView === 'payments' || activeView === 'payments-admin' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
+            </nav>` : activeView === 'companies' || activeView === 'inventory' || activeView === 'contracts' || activeView === 'payments' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
             ${activeView === 'users' ? '<button class="button primary" data-action="invite"><span>＋</span> Invitar usuario</button>' : activeView === 'settings' ? '' : '<button class="button primary" data-action="new-ticket"><span>＋</span> Nueva solicitud</button>'}
           </div>`}
           ${activeView === 'users' ? `<p class="notice">Empresa: <strong>${escapeHtml(companyName)}</strong> · Código ${escapeHtml(profile.companyId)}</p>` : ''}
@@ -1560,7 +1553,6 @@ function renderApp() {
                 timeStyle: 'short',
               }) ?? 'Recibido recientemente', isPlatformAdmin(), errorReportsView, Boolean(supabaseStorage && supabaseStorageBucket), errorReportsCompanyFilter)
             : activeView === 'payments' ? renderPaymentsView(profile, companyName)
-            : activeView === 'payments-admin' ? renderPlatformPaymentsView()
             : `
             <div class="toolbar">
               <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Buscar solicitudes..." value="${escapeHtml(search)}"></label>
@@ -1574,7 +1566,6 @@ function renderApp() {
     <dialog id="modal" class="modal"></dialog>
     <div id="toast" role="status" aria-live="polite"></div>`;
   if (activeView === 'payments') mountPaymentsView(profile, companyName);
-  if (activeView === 'payments-admin') mountPlatformPaymentsView(profile);
 }
 
 async function renderCurrentRoute() {
@@ -1590,7 +1581,7 @@ async function renderCurrentRoute() {
   if (missingCompanyPanelId) nextRoute = 'companies';
   if (((nextRoute === 'users' || nextRoute === 'reports' || nextRoute === 'error-reports' || nextRoute === 'settings') && !isAdmin())
     || ((nextRoute === 'tickets' || nextRoute === 'contracts') && !isStaff())
-    || ((nextRoute === 'companies' || nextRoute === 'company-panel' || nextRoute === 'payments-admin') && !isPlatformAdmin())) {
+    || ((nextRoute === 'companies' || nextRoute === 'company-panel') && !isPlatformAdmin())) {
     nextRoute = 'mine';
   }
   activeView = nextRoute;
@@ -2433,32 +2424,6 @@ async function updateManagedCompany(button: HTMLButtonElement, action: 'pause' |
     showToast(action === 'pause' ? 'Suscripción pausada y acceso bloqueado.'
       : action === 'delete' ? 'Empresa eliminada. Los datos se conservaron.'
         : 'Suscripción reactivada.');
-  } catch (error) {
-    showToast(errorText(error));
-  }
-}
-
-async function showPaymentToken(companyId: string) {
-  if (!isPlatformAdmin() || !currentUser) return;
-  if (!window.confirm('Se generará un nuevo token de integración y el anterior dejará de funcionar. ¿Continuar?')) return;
-  try {
-    const idToken = await currentUser.getIdToken();
-    const result = await postVercelApi('/api/platform-companies', { action: 'payment-token', companyId }, idToken);
-    const token = typeof result.token === 'string' ? result.token : '';
-    const dialog = root!.querySelector<HTMLDialogElement>('#modal');
-    if (!dialog || !token) return showToast('No se pudo generar el token de pagos.');
-    dialog.innerHTML = `
-      <form method="dialog" class="dialog-content">
-        <div class="dialog-heading">
-          <div><p class="eyebrow">INTEGRACIÓN DE PAGOS</p><h2>Token de pagos</h2></div>
-          <button class="icon-button" value="cancel" aria-label="Cerrar">×</button>
-        </div>
-        <p class="muted">Empresa <strong>${escapeHtml(companyId)}</strong>. Este token permite que otros sistemas (FacturaPro, Nexo) reporten pagos a Cenit. Se muestra una sola vez: guárdalo en un lugar seguro.</p>
-        <label>Token generado<textarea readonly rows="2" onclick="this.select()">${escapeHtml(token)}</textarea></label>
-        <p class="notice">Si generas otro token, el anterior dejará de funcionar.</p>
-        <div class="dialog-actions"><button class="button primary" value="close">Entendido</button></div>
-      </form>`;
-    if (!dialog.open) dialog.showModal();
   } catch (error) {
     showToast(errorText(error));
   }
@@ -4597,8 +4562,6 @@ root.addEventListener('click', async (event) => {
     const companyId = button.dataset.id;
     if (!companyId) return showToast('No se pudo identificar la empresa.');
     window.location.hash = companyPanelHref(companyId);
-  } else if (action === 'payment-token' && button.dataset.id) {
-    await showPaymentToken(button.dataset.id);
   } else if (action === 'download-company-inventory') {
     downloadCompanyPanelCsv('inventory');
   } else if (action === 'download-company-contracts') {
