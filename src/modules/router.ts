@@ -1,4 +1,4 @@
-export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'company-panel' | 'settings' | 'inventory' | 'contracts' | 'notifications';
+export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'company-panel' | 'settings' | 'inventory' | 'contracts' | 'notifications' | 'payments';
 export type AppRoute = AuthenticatedRoute | 'home' | 'login';
 export type CompanyPanelModule = 'overview' | 'mine' | 'tickets' | 'users' | 'reports' | 'settings' | 'inventory' | 'contracts' | 'notifications';
 
@@ -28,6 +28,7 @@ const routePaths: Record<AppRoute, string> = {
   inventory: '/inventory',
   contracts: '/inventory/contracts',
   notifications: '/notifications',
+  payments: '/payments',
 };
 
 export function routeHref(route: AppRoute) {
