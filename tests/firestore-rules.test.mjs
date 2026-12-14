@@ -1193,3 +1193,145 @@ test('allows the platform admin to list and review payments and manage subscript
   }));
 });
 
+const contractDoc = {
+  companyId: '1234',
+  companyName: 'Empresa 1234',
+  app: 'Cenit',
+  title: 'Soporte anual',
+  amount: 50,
+  currency: 'USD',
+  billingCycle: 'Mensual',
+  startDate: '2026-12-01',
+  endDate: '',
+  status: 'Borrador',
+  description: '',
+  clauses: '',
+  clientEmail: '',
+  createdByUid: 'platform-admin',
+  createdByName: 'Platform Admin',
+  sentAt: null,
+  sentTo: '',
+};
+
+test('allows platform admins to create service contracts and tenants to read their own', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'companies/1234'), { name: 'Empresa 1234' }, { merge: true }),
+      setDoc(doc(db, 'companies/2391046346'), { active: true, name: 'Vendors, S.A.', platformOwner: true }),
+      setDoc(doc(db, 'users/platform-admin'), {
+        uid: 'platform-admin',
+        name: 'Platform Admin',
+        active: true,
+        role: 'admin',
+        companyId: '2391046346',
+      }),
+    ]);
+  });
+  const platform = testEnvironment.authenticatedContext('platform-admin', {
+    active: true,
+    role: 'admin',
+    companyId: '2391046346',
+    platformAdmin: true,
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now(),
+  }).firestore();
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+  const otherTenantAgent = testEnvironment.authenticatedContext('agent-5678', {
+    active: true,
+    role: 'agent',
+    companyId: '5678',
+  }).firestore();
+
+  await assertSucceeds(setDoc(doc(platform, 'serviceContracts/contract-1'), {
+    ...contractDoc,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(getDoc(doc(agent, 'serviceContracts/contract-1')));
+  await assertFails(getDoc(doc(otherTenantAgent, 'serviceContracts/contract-1')));
+  await assertFails(setDoc(doc(agent, 'serviceContracts/contract-2'), {
+    ...contractDoc,
+    createdByUid: 'agent-1234',
+    createdByName: 'Agent Example',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(doc(platform, 'serviceContracts/contract-1'), {
+    status: 'Activo',
+    updatedAt: serverTimestamp(),
+  }));
+  await assertFails(updateDoc(doc(agent, 'serviceContracts/contract-1'), {
+    status: 'Cancelado',
+    updatedAt: serverTimestamp(),
+  }));
+});
+
+test('allows platform admins to issue and settle contract invoices and tenants to read them', async () => {
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db, 'companies/1234'), { name: 'Empresa 1234' }, { merge: true }),
+      setDoc(doc(db, 'companies/2391046346'), { active: true, name: 'Vendors, S.A.', platformOwner: true }),
+      setDoc(doc(db, 'users/platform-admin'), {
+        uid: 'platform-admin',
+        name: 'Platform Admin',
+        active: true,
+        role: 'admin',
+        companyId: '2391046346',
+      }),
+    ]);
+  });
+  const platform = testEnvironment.authenticatedContext('platform-admin', {
+    active: true,
+    role: 'admin',
+    companyId: '2391046346',
+    platformAdmin: true,
+    mfaVerified: true,
+    mfaVerifiedAt: Date.now(),
+  }).firestore();
+  const agent = testEnvironment.authenticatedContext('agent-1234', {
+    active: true,
+    role: 'agent',
+    companyId: '1234',
+  }).firestore();
+
+  const invoiceData = {
+    contractId: 'contract-1',
+    companyId: '1234',
+    companyName: 'Empresa 1234',
+    invoiceNumber: 'FAC-202612-00001',
+    period: '2026-12',
+    amount: 50,
+    currency: 'USD',
+    issueDate: '2026-12-01',
+    dueDate: '2026-12-15',
+    status: 'Pendiente',
+    paidAt: null,
+    notes: '',
+    createdByUid: 'platform-admin',
+    createdByName: 'Platform Admin',
+  };
+  await assertSucceeds(setDoc(doc(platform, 'contractInvoices/invoice-1'), {
+    ...invoiceData,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(getDoc(doc(agent, 'contractInvoices/invoice-1')));
+  await assertFails(updateDoc(doc(agent, 'contractInvoices/invoice-1'), {
+    status: 'Pagada',
+    paidAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(updateDoc(doc(platform, 'contractInvoices/invoice-1'), {
+    status: 'Pagada',
+    paidAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  }));
+});
+
+

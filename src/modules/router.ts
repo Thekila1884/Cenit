@@ -1,4 +1,4 @@
-export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'company-panel' | 'settings' | 'inventory' | 'contracts' | 'notifications' | 'payments' | 'payments-admin';
+export type AuthenticatedRoute = 'mine' | 'tickets' | 'users' | 'reports' | 'error-reports' | 'companies' | 'company-panel' | 'settings' | 'inventory' | 'contracts' | 'notifications' | 'payments' | 'payments-admin' | 'my-contracts' | 'contracts-admin';
 export type AppRoute = AuthenticatedRoute | 'home' | 'login';
 export type CompanyPanelModule = 'overview' | 'mine' | 'tickets' | 'users' | 'reports' | 'settings' | 'inventory' | 'contracts' | 'notifications';
 
@@ -30,6 +30,8 @@ const routePaths: Record<AppRoute, string> = {
   notifications: '/notifications',
   payments: '/payments',
   'payments-admin': '/platform/payments',
+  'my-contracts': '/contracts',
+  'contracts-admin': '/platform/contracts',
 };
 
 export function routeHref(route: AppRoute) {

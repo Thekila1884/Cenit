@@ -1456,3 +1456,19 @@ th { color: #bdc9d9; }
 .request-response { margin: 6px 0 0; border-left: 2px solid var(--blue); padding-left: 8px; color: var(--muted); font-size: 11px; }
 #app[data-theme="light"] .admin-input,
 #app[data-theme="light"] .admin-select { border-color: #d0d5dd; color: #344054; background: #fff; }
+
+/* ---------- Contratos de servicio ---------- */
+.contract-grid { display: grid; gap: 16px; }
+.contract-card { display: grid; gap: 12px; }
+.contract-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.contract-card-head h2 { margin: 2px 0 0; color: var(--ink); font: 800 20px 'Manrope', sans-serif; letter-spacing: -.4px; }
+.contract-amount { margin: 0; color: var(--ink); font: 800 26px 'Manrope', sans-serif; letter-spacing: -.8px; }
+.contract-amount span { color: var(--muted); font: 500 12px 'DM Sans', sans-serif; letter-spacing: 0; }
+.contract-meta { display: flex; flex-wrap: wrap; gap: 18px; margin: 0; }
+.contract-meta dt { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .8px; text-transform: uppercase; }
+.contract-meta dd { margin: 2px 0 0; color: var(--ink); font-size: 12px; }
+.contract-description { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.contract-clauses summary { color: var(--blue); font-size: 12px; font-weight: 700; cursor: pointer; }
+.contract-clauses p { margin: 8px 0 0; border-left: 2px solid var(--line); padding-left: 10px; color: var(--muted); font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
+.contract-invoices { border-top: 1px solid var(--line); padding-top: 12px; }
+.contract-invoices h3 { margin: 0 0 8px; color: var(--ink); font-size: 13px; }
