@@ -14,6 +14,7 @@ interface Improvement {
 const repositoryUrl = 'https://github.com/Thekila1884/Cenit/commit/';
 
 const improvements: Improvement[] = [
+  { hash: 'b221897', dateTime: '2026-12-14T17:50:24-05:00', type: 'feat', title: 'Portal de pagos con conexión a FacturaPro', detail: 'Los clientes registran sus pagos mensuales en Cenit y, con la conexión configurada, se reportan al centro de cobros de FacturaPro. Incluye vínculo de empresa y validación del token.', area: 'Pagos / Integración' },
   { hash: '7d04539', dateTime: '2026-12-13T23:05:33-05:00', type: 'feat', title: 'Acceso más amigable', detail: 'El inicio de sesión recuerda el último ID de empresa y correo usados, y permite mostrar u ocultar la contraseña antes de entrar.', area: 'Autenticación / Experiencia' },
   { hash: '3ad3c95', dateTime: '2026-12-13T22:38:43-05:00', type: 'fix', title: 'Centro de pagos consolidado en FacturaPro', detail: 'El portal de pagos y el panel de pagos de clientes se trasladaron a FacturaPro para gestionar todos los cobros de los servicios en un solo sistema.', area: 'Pagos / Arquitectura' },
   { hash: 'b79bd6e', dateTime: '2026-12-05T22:41:58-05:00', type: 'feat', title: 'Tema claro y oscuro', detail: 'El sistema permite alternar entre tema claro y oscuro y conserva la preferencia del usuario.', area: 'Interfaz / Tema' },
