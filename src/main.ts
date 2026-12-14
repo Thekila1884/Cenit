@@ -49,6 +49,7 @@ import {
   type CompanyPanelUser,
 } from './modules/company-panel-view';
 import { renderNotifications } from './modules/notifications-view';
+import { mountImprovementsView, renderImprovementsView } from './modules/improvements-view';
 import { getConsoleErrorSnapshot, installConsoleErrorCapture } from './modules/console-error-capture';
 import {
   renderEquipmentContractForm,
@@ -1414,6 +1415,8 @@ function renderApp() {
     ? 'Configuración'
     : activeView === 'notifications'
       ? 'Notificaciones'
+    : activeView === 'improvements'
+      ? 'Mejoras'
     : activeView === 'inventory'
       ? 'Inventario'
     : activeView === 'contracts'
@@ -1438,6 +1441,8 @@ function renderApp() {
       ? 'Administra categorías, equipos y asignación automática de tickets en tu empresa.'
     : activeView === 'notifications'
       ? 'Consulta los avisos sobre solicitudes, conversaciones y cambios.'
+    : activeView === 'improvements'
+      ? 'Revisa las actualizaciones del sistema, su detalle técnico y el estado de publicación.'
     : activeView === 'inventory'
       ? 'Consulta equipos, responsables, ubicaciones y mantenimiento.'
     : activeView === 'contracts'
@@ -1476,6 +1481,7 @@ function renderApp() {
             </div>
           </details>` : ''}
           <a class="nav-item ${activeView === 'notifications' ? 'selected' : ''}" href="${routeHref('notifications')}"><span>♢</span>Notificaciones<span class="nav-count" data-notification-count ${userNotifications.some((notification) => !notification.read) ? '' : 'hidden'}>${userNotifications.filter((notification) => !notification.read).length || ''}</span></a>
+          <a class="nav-item ${activeView === 'improvements' ? 'selected' : ''}" href="${routeHref('improvements')}"><span>◈</span>Mejoras</a>
           <a class="nav-item ${activeView === 'inventory' ? 'selected' : ''}" href="${routeHref('inventory')}"><span>▤</span>Inventario</a>
           ${isStaff() ? `<a class="nav-item ${activeView === 'contracts' ? 'selected' : ''}" href="${routeHref('contracts')}"><span>▧</span>Contratos de equipos</a>` : ''}
           `}
@@ -1495,7 +1501,7 @@ function renderApp() {
             <nav class="information-tabs" aria-label="Información de Cenit">
               <a class="information-tab ${activeView === 'reports' ? 'selected' : ''}" href="${routeHref('reports')}">Resumen de operación</a>
               <a class="information-tab ${activeView === 'error-reports' ? 'selected' : ''}" href="${routeHref('error-reports')}">Registros de errores</a>
-            </nav>` : activeView === 'companies' || activeView === 'inventory' || activeView === 'contracts' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
+            </nav>` : activeView === 'companies' || activeView === 'inventory' || activeView === 'contracts' || activeView === 'improvements' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
             ${activeView === 'users' ? '<button class="button primary" data-action="invite"><span>＋</span> Invitar usuario</button>' : activeView === 'settings' ? '' : '<button class="button primary" data-action="new-ticket"><span>＋</span> Nueva solicitud</button>'}
           </div>`}
           ${activeView === 'users' ? `<p class="notice">Empresa: <strong>${escapeHtml(companyName)}</strong> · Código ${escapeHtml(profile.companyId)}</p>` : ''}
@@ -1533,8 +1539,7 @@ function renderApp() {
               settingsDepartmentsExpanded,
               companyNotificationSettings,
             )
-            : activeView === 'notifications' ? renderNotifications(userNotifications, notificationsLoadError, (notification) =>
-              notification.createdAt?.toDate().toLocaleString('es', {
+            : activeView === 'notifications' ? renderNotifications(userNotifications, notificationsLoadError, (notification) =>              notification.createdAt?.toDate().toLocaleString('es', {
                 dateStyle: 'medium',
                 timeStyle: 'short',
               }) ?? 'Recibido recientemente')
@@ -1546,6 +1551,7 @@ function renderApp() {
                 dateStyle: 'medium',
                 timeStyle: 'short',
               }) ?? 'Recibido recientemente', isPlatformAdmin(), errorReportsView, Boolean(supabaseStorage && supabaseStorageBucket), errorReportsCompanyFilter)
+            : activeView === 'improvements' ? renderImprovementsView()
             : `
             <div class="toolbar">
               <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Buscar solicitudes..." value="${escapeHtml(search)}"></label>
@@ -1558,6 +1564,7 @@ function renderApp() {
     </div>
     <dialog id="modal" class="modal"></dialog>
     <div id="toast" role="status" aria-live="polite"></div>`;
+  if (activeView === 'improvements') mountImprovementsView();
 }
 
 async function renderCurrentRoute() {
