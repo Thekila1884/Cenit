@@ -1,6 +1,5 @@
 import adminMfa from './routes/admin-mfa.js';
 import contactSales from './routes/contact-sales.js';
-import contractEmail from './routes/contract-email.js';
 import deleteUser from './routes/delete-user.js';
 import errorReportAttachments from './routes/error-report-attachments.js';
 import inventoryAttachments from './routes/inventory-attachments.js';
@@ -19,7 +18,6 @@ import usersHistory from './routes/users-history.js';
 const routeHandlers = new Map([
   ['admin-mfa', adminMfa],
   ['contact-sales', contactSales],
-  ['contract-email', contractEmail],
   ['delete-user', deleteUser],
   ['error-report-attachments', errorReportAttachments],
   ['inventory-attachments', inventoryAttachments],

@@ -51,8 +51,6 @@ import {
 import { renderNotifications } from './modules/notifications-view';
 import { mountPaymentsView, renderPaymentsView } from './modules/payments-view';
 import { mountPlatformPaymentsView, renderPlatformPaymentsView } from './modules/platform-payments-view';
-import { mountServiceContractsView, renderServiceContractsView } from './modules/service-contracts-view';
-import { mountPlatformContractsView, renderPlatformContractsView } from './modules/platform-contracts-view';
 import { getConsoleErrorSnapshot, installConsoleErrorCapture } from './modules/console-error-capture';
 import {
   renderEquipmentContractForm,
@@ -1400,7 +1398,6 @@ function renderApp() {
   if (activeView === 'companies' && !isPlatformAdmin()) activeView = 'mine';
   if (activeView === 'company-panel' && !isPlatformAdmin()) activeView = 'mine';
   if (activeView === 'payments-admin' && !isPlatformAdmin()) activeView = 'mine';
-  if (activeView === 'contracts-admin' && !isPlatformAdmin()) activeView = 'mine';
   if (activeView === 'tickets' && !isStaff()) activeView = 'mine';
   if (activeView === 'settings' && !isAdmin()) activeView = 'mine';
   if (activeView === 'contracts' && !isStaff()) activeView = 'mine';
@@ -1428,10 +1425,6 @@ function renderApp() {
       ? 'Portal de pagos'
     : activeView === 'payments-admin'
       ? 'Pagos de clientes'
-    : activeView === 'my-contracts'
-      ? 'Mis contratos'
-    : activeView === 'contracts-admin'
-      ? 'Contratos de clientes'
     : activeView === 'users'
       ? 'Usuarios'
       : activeView === 'tickets'
@@ -1460,10 +1453,6 @@ function renderApp() {
       ? 'Registra tus pagos mensuales, consulta tu plan y envía solicitudes de facturación.'
     : activeView === 'payments-admin'
       ? 'Verifica los pagos y solicitudes de todos los clientes de la plataforma en tiempo real.'
-    : activeView === 'my-contracts'
-      ? 'Consulta tus contratos de servicio y las facturas asociadas.'
-    : activeView === 'contracts-admin'
-      ? 'Crea contratos para los clientes de tus apps, envíalos por correo y gestiona sus facturas.'
     : activeView === 'users'
       ? 'Filtra usuarios, administra su acceso y consulta la última conexión.'
       : activeView === 'tickets'
@@ -1490,7 +1479,6 @@ function renderApp() {
           ${isStaff() ? `<a class="nav-item ${activeView === 'tickets' ? 'selected' : ''}" href="${routeHref('tickets')}"><span>▣</span>Todos los tickets${openCount ? `<span class="nav-count">${openCount}</span>` : ''}</a>` : ''}
           ${isAdmin() ? `<a class="nav-item ${['reports', 'error-reports'].includes(activeView) ? 'selected' : ''}" href="${routeHref('reports')}"><span>▤</span>Información</a>` : ''}
           ${isPlatformAdmin() ? `<a class="nav-item ${activeView === 'payments-admin' ? 'selected' : ''}" href="${routeHref('payments-admin')}"><span>◫</span>Pagos de clientes</a>` : ''}
-          ${isPlatformAdmin() ? `<a class="nav-item ${activeView === 'contracts-admin' ? 'selected' : ''}" href="${routeHref('contracts-admin')}"><span>▧</span>Contratos de clientes</a>` : ''}
           ${isAdmin() ? `<details class="nav-group" ${['settings', 'users', 'companies'].includes(activeView) ? 'open' : ''}>
             <summary class="nav-item ${['settings', 'users', 'companies'].includes(activeView) ? 'selected' : ''}"><span>⚙</span>Configuración<span class="nav-group-chevron" aria-hidden="true">⌄</span></summary>
             <div class="nav-group-links">
@@ -1503,7 +1491,6 @@ function renderApp() {
           <a class="nav-item ${activeView === 'inventory' ? 'selected' : ''}" href="${routeHref('inventory')}"><span>▤</span>Inventario</a>
           ${isStaff() ? `<a class="nav-item ${activeView === 'contracts' ? 'selected' : ''}" href="${routeHref('contracts')}"><span>▧</span>Contratos de equipos</a>` : ''}
           <a class="nav-item ${activeView === 'payments' ? 'selected' : ''}" href="${routeHref('payments')}"><span>▥</span>Portal de pagos</a>
-          <a class="nav-item ${activeView === 'my-contracts' ? 'selected' : ''}" href="${routeHref('my-contracts')}"><span>▧</span>Mis contratos</a>
           `}
         </nav>
         <div class="sidebar-bottom">
@@ -1521,7 +1508,7 @@ function renderApp() {
             <nav class="information-tabs" aria-label="Información de Cenit">
               <a class="information-tab ${activeView === 'reports' ? 'selected' : ''}" href="${routeHref('reports')}">Resumen de operación</a>
               <a class="information-tab ${activeView === 'error-reports' ? 'selected' : ''}" href="${routeHref('error-reports')}">Registros de errores</a>
-            </nav>` : activeView === 'companies' || activeView === 'inventory' || activeView === 'contracts' || activeView === 'payments' || activeView === 'payments-admin' || activeView === 'my-contracts' || activeView === 'contracts-admin' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
+            </nav>` : activeView === 'companies' || activeView === 'inventory' || activeView === 'contracts' || activeView === 'payments' || activeView === 'payments-admin' ? '' : `<div class="page-heading"><div><p class="eyebrow">GESTIÓN DE SOPORTE</p><h1>${pageTitle}</h1><p class="muted">${pageDescription}</p></div>
             ${activeView === 'users' ? '<button class="button primary" data-action="invite"><span>＋</span> Invitar usuario</button>' : activeView === 'settings' ? '' : '<button class="button primary" data-action="new-ticket"><span>＋</span> Nueva solicitud</button>'}
           </div>`}
           ${activeView === 'users' ? `<p class="notice">Empresa: <strong>${escapeHtml(companyName)}</strong> · Código ${escapeHtml(profile.companyId)}</p>` : ''}
@@ -1574,8 +1561,6 @@ function renderApp() {
               }) ?? 'Recibido recientemente', isPlatformAdmin(), errorReportsView, Boolean(supabaseStorage && supabaseStorageBucket), errorReportsCompanyFilter)
             : activeView === 'payments' ? renderPaymentsView(profile, companyName)
             : activeView === 'payments-admin' ? renderPlatformPaymentsView()
-            : activeView === 'my-contracts' ? renderServiceContractsView(profile)
-            : activeView === 'contracts-admin' ? renderPlatformContractsView()
             : `
             <div class="toolbar">
               <label class="search"><span>⌕</span><input id="search" type="search" placeholder="Buscar solicitudes..." value="${escapeHtml(search)}"></label>
@@ -1590,8 +1575,6 @@ function renderApp() {
     <div id="toast" role="status" aria-live="polite"></div>`;
   if (activeView === 'payments') mountPaymentsView(profile, companyName);
   if (activeView === 'payments-admin') mountPlatformPaymentsView(profile);
-  if (activeView === 'my-contracts') mountServiceContractsView(profile);
-  if (activeView === 'contracts-admin') mountPlatformContractsView(profile, companies);
 }
 
 async function renderCurrentRoute() {
@@ -1607,7 +1590,7 @@ async function renderCurrentRoute() {
   if (missingCompanyPanelId) nextRoute = 'companies';
   if (((nextRoute === 'users' || nextRoute === 'reports' || nextRoute === 'error-reports' || nextRoute === 'settings') && !isAdmin())
     || ((nextRoute === 'tickets' || nextRoute === 'contracts') && !isStaff())
-    || ((nextRoute === 'companies' || nextRoute === 'company-panel' || nextRoute === 'payments-admin' || nextRoute === 'contracts-admin') && !isPlatformAdmin())) {
+    || ((nextRoute === 'companies' || nextRoute === 'company-panel' || nextRoute === 'payments-admin') && !isPlatformAdmin())) {
     nextRoute = 'mine';
   }
   activeView = nextRoute;
@@ -1632,13 +1615,6 @@ async function renderCurrentRoute() {
     }
   }
   if (activeView === 'companies') {
-    try {
-      await loadCompanies();
-    } catch (error) {
-      companiesLoadError = errorText(error);
-    }
-  }
-  if (activeView === 'contracts-admin' && !companies.length) {
     try {
       await loadCompanies();
     } catch (error) {
