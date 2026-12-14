@@ -7,6 +7,16 @@ export function renderLoginView(
   infoMessage = '',
   email = '',
 ) {
+  let rememberedCompany = '';
+  let rememberedEmail = '';
+  try {
+    rememberedCompany = window.localStorage.getItem('cenit-last-company') ?? '';
+    rememberedEmail = window.localStorage.getItem('cenit-last-email') ?? '';
+  } catch {
+    // Sin almacenamiento disponible.
+  }
+  const companyValue = companyId || rememberedCompany;
+  const emailValue = email || rememberedEmail;
   return `
     <main class="auth-page">
       <section class="auth-card">
@@ -18,9 +28,14 @@ export function renderLoginView(
         ${infoMessage ? `<div class="notice">${escapeHtml(infoMessage)}</div>` : ''}
         ${message ? `<div class="notice error" role="alert">${escapeHtml(message)}</div>` : ''}
         <form id="login-form" class="form-stack">
-          <label>ID de empresa<input name="companyId" inputmode="numeric" pattern="([0-9]{4}|[0-9]{10})" maxlength="10" autocomplete="off" value="${escapeHtml(companyId)}" required></label>
-          <label>Correo electrónico<input name="email" type="email" autocomplete="username" required maxlength="254" value="${escapeHtml(email)}"></label>
-          <label>Contraseña<input name="password" type="password" autocomplete="current-password" required></label>
+          <label>ID de empresa<input name="companyId" inputmode="numeric" pattern="([0-9]{4}|[0-9]{10})" maxlength="10" autocomplete="off" value="${escapeHtml(companyValue)}" required></label>
+          <label>Correo electrónico<input name="email" type="email" autocomplete="username" required maxlength="254" value="${escapeHtml(emailValue)}"></label>
+          <label>Contraseña
+            <span class="password-field">
+              <input name="password" type="password" autocomplete="current-password" required>
+              <button class="text-button" type="button" data-action="toggle-password">Mostrar</button>
+            </span>
+          </label>
           <button class="button primary wide" type="submit" ${configurationError ? 'disabled' : ''}>Iniciar sesión</button>
         </form>
         <button class="text-button" type="button" data-action="forgot">Olvidé mi contraseña</button>

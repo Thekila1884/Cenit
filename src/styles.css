@@ -1352,3 +1352,8 @@ th { color: #bdc9d9; }
   .theme-toggle { width: 36px; padding: 0; }
   .theme-toggle-label { display: none; }
 }
+
+/* ---------- Inicio de sesión ---------- */
+.password-field { position: relative; display: block; }
+.password-field input { width: 100%; padding-right: 76px; }
+.password-field .text-button { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font-size: 11px; }

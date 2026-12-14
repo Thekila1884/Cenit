@@ -2022,6 +2022,12 @@ async function handleLogin(form: HTMLFormElement) {
     renderLogin('Ingresa el ID de empresa de 4 dígitos o el ID anterior de 10 dígitos.', '', email);
     return;
   }
+  try {
+    window.localStorage.setItem('cenit-last-company', companyId);
+    window.localStorage.setItem('cenit-last-email', email);
+  } catch {
+    // Sin almacenamiento disponible.
+  }
   loginCompanyId = companyId;
   pendingLoginEmail = email;
   pendingLoginCompanyId = companyId;
@@ -4639,6 +4645,13 @@ root.addEventListener('click', async (event) => {
     if (notificationId) void markNotificationRead(notificationId);
   } else if (action === 'mark-all-notifications-read') {
     void markAllNotificationsRead();
+  } else if (action === 'toggle-password') {
+    const input = button.closest('form')?.querySelector<HTMLInputElement>('input[name="password"]');
+    if (input) {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      button.textContent = show ? 'Ocultar' : 'Mostrar';
+    }
   } else if (action === 'forgot') {
     const email = root!.querySelector<HTMLInputElement>('[name="email"]')?.value.trim();
     if (!email) return showToast('Escribe tu correo y vuelve a seleccionar esta opción.');
